@@ -1,0 +1,11 @@
+{
+  "name": "workflow-agentes",
+  "owner": { "name": "Pablito", "url": "https://github.com/Pablit023" },
+  "plugins": [
+    {
+      "name": "workflow-agentes",
+      "source": "./",
+      "description": "Equipo de agentes coordinados por un Director, con panel en vivo de actividad, tokens y coste estimado."
+    }
+  ]
+}
