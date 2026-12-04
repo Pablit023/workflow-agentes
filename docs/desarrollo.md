@@ -22,7 +22,7 @@ Lee el manifiesto, los agentes y el módulo de hooks como lo hará Claude Code, 
 claude plugin test .
 ```
 
-Ejecuta los tests de `tests/` contra el propio motor: el panel en las distintas superficies (terminal, escritorio, VS Code, móvil), la suma de tokens y el cálculo de costes.
+Ejecuta los tests de `tests/` contra el propio motor: el panel en las distintas superficies (terminal, escritorio, VS Code, móvil), el árbol, las fases y preguntas de los agentes, la sección Uso, las figuras de texto y SVG, la suma de tokens y el cálculo de costes. Lo que cubre cada archivo está en [docs/panel.md](panel.md#código-y-tests).
 
 ## Comprobar tipos
 

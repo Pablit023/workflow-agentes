@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import {
   ESTILOS,
   ESTILO_DESCONOCIDO,
@@ -9,6 +9,7 @@ import {
   lineasArbol,
   prefijoDetalleRaiz,
 } from '../hooks/register'
+import { DESPEDIDA_MS } from '../hooks/fases'
 import type { EjecucionAgente } from '../types'
 
 const PANEL = {
@@ -165,11 +166,12 @@ test('lineasArbol: prefijos de dibujo', () => {
 
 function motor(on: any) {
   let n = 0
+  const reloj = mock.clock(on, { now: 1_000_000 })
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('clock.now', () => ({ value: 1_000_000 }))
   on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }))
   on('agent.spawn', () => ({ agentId: `a${++n}`, model: 'claude-sonnet-5-5' }))
   on('agent.report', (_: any, e: any) => ({ text: e.text, review: { cleared: true } }))
+  return reloj
 }
 
 const spawn = ($: any, tipo: string, extra: Record<string, unknown> = {}) =>
@@ -231,25 +233,39 @@ test('(c) planificador hijo del director: nodo con color y texto', async ($, on)
   })
 })
 
-test('(d) report del planificador: nodo ausente y en Historial', async ($, on) => {
-  motor(on)
+test('(d) report del planificador: entrega un momento, luego nodo ausente y en Historial', async ($, on) => {
+  const reloj = motor(on)
   const d = await spawn($, `${P}director`)
   const p = await spawn($, `${P}planificador`, { parentAgentId: d.agentId })
   await report($, p.agentId, `${P}planificador`)
+  // Recién entregado sigue en el árbol, como "→ Planificador · entregado ✓".
   await enTodas($, async ui => {
+    expect((await ui.find({ type: 'Text', text: /→ Planificador/ }))?.text).toContain('entregado ✓')
+    expect(await ui.find({ type: 'Text', text: /◆ Planificador/ })).toBeFalsy()
+  })
+  await reloj.advance(DESPEDIDA_MS)
+  await enTodas($, async ui => {
+    expect(await ui.find({ type: 'Text', text: /→ Planificador/ })).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: /◆ Planificador/ })).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: /✓ Planificador/ })).toBeTruthy()
   })
 })
 
-test('(e) report del director: la raíz vuelve a gris', async ($, on) => {
-  motor(on)
+test('(e) report del director: "entregó ✓" sin "en espera"; pasada la despedida, gris y en espera', async ($, on) => {
+  const reloj = motor(on)
   const d = await spawn($, `${P}director`)
   await report($, d.agentId, `${P}director`)
   await enTodas($, async ui => {
     const raiz = await ui.find({ type: 'Text', text: /★ Director/ })
+    expect(colorDe(raiz)).toBe(ESTILOS.director!.color)
+    expect(raiz?.text).toContain('entregó ✓ · 0s')
+    expect(raiz?.text).not.toContain('en espera')
+  })
+  await reloj.advance(DESPEDIDA_MS)
+  await enTodas($, async ui => {
+    const raiz = await ui.find({ type: 'Text', text: /★ Director/ })
     expect(colorDe(raiz)).toBe(GRIS)
-    expect(await ui.find({ type: 'Text', text: /en espera/ })).toBeTruthy()
+    expect(raiz?.text).toContain('en espera')
   })
 })
 
@@ -286,8 +302,11 @@ test('(h) nieto: su prefijo cuelga bajo el de su padre', async ($, on) => {
   await enTodas($, async ui => {
     const padre = await ui.find({ type: 'Text', text: /◆ Planificador/ })
     const nieto = await ui.find({ type: 'Text', text: /◐ Explorador/ })
-    expect(padre?.text).toContain('└─ ◆ Planificador')
-    expect(nieto?.text).toContain('   └─ ◐ Explorador')
+    // El prefijo va en su propia columna, aparte del nombre.
+    expect(await ui.find({ type: 'Text', text: /^└─ $/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^ {3}└─ $/ })).toBeTruthy()
+    expect(padre?.text).toContain('◆ Planificador')
+    expect(nieto?.text).toContain('◐ Explorador')
     expect(colorDe(nieto)).toBe(ESTILOS.explorador!.color)
   })
 })
@@ -322,7 +341,7 @@ test('(i) con árbol activo, Tokens y coste conserva la fila por agente', async 
 })
 
 test('(j) Historial se recorta según las filas del viewport y los nodos activos', async ($, on) => {
-  motor(on)
+  const reloj = motor(on)
   const d = await spawn($, `${P}director`)
   await spawn($, `${P}programador`, { parentAgentId: d.agentId })
   // 12 terminados de un mismo tipo (tester) y 3 tipos en total.
@@ -332,14 +351,16 @@ test('(j) Historial se recorta según las filas del viewport y los nodos activos
       description: `hist-${String(i).padStart(2, '0')}`,
       subagentType: `${P}tester`,
     } as never)
-    await report($, t.agentId, `${P}tester`)
+    await report($, t.agentId!, `${P}tester`)
   }
-  // filas = 30 - 14 - 1 (director) - 1 nodo*2 - 3 tipos = 10
-  // Se conservan los 10 más recientes: hist-02..hist-11.
+  await reloj.advance(DESPEDIDA_MS) // los terminados ya no están en "Ahora"
+  // filas = 30 - 14 - 4 (cabecera de uso: título, hueco y 2 filas) - 1 (director)
+  //         - 1 nodo*2 - 3 tipos = 6
+  // Se conservan los 6 más recientes: hist-06..hist-11.
   await enTodas($, async ui => {
     for (let i = 0; i < 12; i++) {
       const hallado = await ui.find({ type: 'Text', text: new RegExp(`hist-${String(i).padStart(2, '0')} ·`) })
-      expect([i, Boolean(hallado)]).toEqual([i, i >= 2])
+      expect([i, Boolean(hallado)]).toEqual([i, i >= 6])
     }
   })
 })

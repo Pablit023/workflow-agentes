@@ -1,8 +1,23 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type {
+  BoxProps,
+  ElementConstructor,
+  Register,
+  StateDollar,
+  SvgProps,
+  Timer,
+  TimerCall,
+  TextProps,
+} from 'claude-code'
 
 import type { EjecucionAgente, EstadoAgente } from '../types'
+import { figuraTexto, rolDe } from './caras'
+import { COLOR_SVG, GRIS_SVG, VIOLETA, altPersonaje, personajeSvg } from './dibujo'
+import { DESPEDIDA_MS, SOBRE_MS, faseAgente, transcurrido } from './fases'
+import type { Fase } from './fases'
+import { esPregunta, extraerPregunta } from './preguntas'
 import { costeEstimado, dolares, tokensCorto } from './precios'
+import { COLOR_NIVEL, barra, filasUso, horaCorta } from './uso'
 
 const PANEL = 'workflow-agentes'
 const PREFIJO = 'workflow-agentes:'
@@ -13,8 +28,91 @@ const MAX_HISTORIAL = 200
 const ejecuciones = atom(
   { plugin: 'workflow-agentes', key: 'ejecuciones' } as const,
   [],
-  { shape: 'ejecuciones-2' },
+  { shape: 'ejecuciones-3' },
 )
+
+// Contador que se incrementa para que el panel se repinte (timers y medidas de sesión).
+const pulso = atom({ plugin: 'workflow-agentes', key: 'pulso' } as const, 0)
+
+type Dolar = StateDollar & {
+  clock: { now: () => Promise<number>; after: TimerCall; every: TimerCall }
+}
+
+// Timers del módulo: los que esperan a una animación y el reloj de los minutos.
+const pendientes = new Set<Timer>()
+let reloj: Timer | undefined
+/** Sube en cada armarReloj con actividad; un tick que empezó antes no debe parar el reloj. */
+let generacionReloj = 0
+
+function pulsar($: Dolar): void {
+  update($, pulso, n => n + 1).catch(() => {})
+}
+
+/** Repinta el panel dentro de `ms`, para que cambie de fase sin otro evento. */
+function repintarEn($: Dolar, ms: number): void {
+  try {
+    const t: Timer = $.clock.after(ms, () => {
+      pendientes.delete(t)
+      pulsar($)
+    })
+    pendientes.add(t)
+  } catch {
+    // sin reloj no hay animación, pero el panel sigue funcionando
+  }
+}
+
+/** True si algún agente tiene fase visible (trabaja, entrega o pregunta con vigencia). */
+async function hayActividad($: Dolar): Promise<boolean> {
+  const lista = await read($, ejecuciones)
+  const ahora = await $.clock.now()
+  return lista.some(una => faseAgente(una, ahora, lista) !== undefined)
+}
+
+function pararReloj(): void {
+  const t = reloj
+  reloj = undefined
+  try {
+    t?.cancel()
+  } catch {
+    // ya estaba parado
+  }
+}
+
+/**
+ * Arma el reloj de los minutos (horas y duraciones) si hay actividad. Cada tick repinta y,
+ * si ya no queda ningún agente visible ni pregunta vigente, se cancela solo.
+ */
+function armarReloj($: Dolar, hay: boolean): void {
+  if (!hay) return
+  generacionReloj++ // avisa a un tick en vuelo de que ha aparecido actividad nueva
+  if (reloj) return
+  try {
+    reloj = $.clock.every(60_000, () => {
+      pulsar($)
+      const generacion = generacionReloj
+      hayActividad($)
+        .then(hay => {
+          if (!hay && generacion === generacionReloj) pararReloj()
+        })
+        .catch(() => {})
+    })
+  } catch {
+    reloj = undefined // el host rechazó el timer: se podrá rearmar
+  }
+}
+
+/** Cancela todos los timers del módulo (fin de sesión y tests). */
+export function reiniciarTemporizadores(): void {
+  for (const t of pendientes) {
+    try {
+      t.cancel()
+    } catch {
+      // ya disparado
+    }
+  }
+  pendientes.clear()
+  pararReloj()
+}
 
 const NOMBRES: Record<string, string> = {
   director: 'Director',
@@ -107,11 +205,16 @@ export function agruparPorAgente(
     .sort((a, b) => b.costeUsd - a.costeUsd)
 }
 
+export { VIOLETA }
+
+const COLOR_SVG_NEUTRO = '#6B7280'
+
 const ICONO: Record<EstadoAgente, string> = {
   trabajando: '●',
   completado: '✓',
   fallido: '✗',
   detenido: '■',
+  preguntando: '?',
 }
 
 const COLOR: Record<EstadoAgente, string> = {
@@ -119,6 +222,7 @@ const COLOR: Record<EstadoAgente, string> = {
   completado: 'success',
   fallido: 'error',
   detenido: 'warning',
+  preguntando: VIOLETA,
 }
 
 export type EstiloAgente = { icono: string; color: string }
@@ -148,24 +252,59 @@ export function esDirector(tipo: string): boolean {
   return tipo === `${PREFIJO}director`
 }
 
-export type NodoArbol = { ejecucion: EjecucionAgente; hijos: NodoArbol[] }
+export type NodoArbol = { ejecucion: EjecucionAgente; hijos: NodoArbol[]; fase: Fase }
 export type Arbol = {
   director?: EjecucionAgente
   directoresActivos: number
   hijos: NodoArbol[]
+  directorFase: Fase
+  directorReciente?: EjecucionAgente
 }
 
-/** Árbol de los agentes que trabajan: Director en la raíz y cada uno bajo su padre activo. */
-export function construirArbol(lista: readonly EjecucionAgente[]): Arbol {
+/**
+ * Árbol de los agentes que trabajan: Director en la raíz y cada uno bajo su padre activo.
+ * Con `ahora` incluye también a quien acaba de entregar y a las preguntas vigentes.
+ */
+export function construirArbol(lista: readonly EjecucionAgente[], ahora?: number): Arbol {
   const activos = lista.filter(una => una.estado === 'trabajando')
   const directores = activos.filter(una => esDirector(una.tipo))
   const director = directores.reduce<EjecucionAgente | undefined>(
     (mejor, una) => (!mejor || una.inicio >= mejor.inicio ? una : mejor),
     undefined,
   )
-  const otros = activos
+  const visibles =
+    ahora === undefined
+      ? activos
+      : lista.filter(
+          una =>
+            una.estado === 'trabajando' ||
+            (!esDirector(una.tipo) &&
+              (faseAgente(una, ahora, lista) === 'entregando' ||
+                faseAgente(una, ahora, lista) === 'preguntando')),
+        )
+  const otros = visibles
     .filter(una => !esDirector(una.tipo))
     .sort((a, b) => a.inicio - b.inicio)
+
+  let directorFase: Fase = director ? 'trabajando' : 'reposo'
+  let directorReciente: EjecucionAgente | undefined
+  if (ahora !== undefined) {
+    if (director) {
+      directorFase = faseAgente(director, ahora, lista) ?? 'trabajando'
+    } else {
+      for (const una of lista) {
+        if (!esDirector(una.tipo)) continue
+        const f = faseAgente(una, ahora, lista)
+        if (
+          (f === 'entregando' || f === 'preguntando') &&
+          (!directorReciente || (una.fin ?? una.inicio) >= (directorReciente.fin ?? directorReciente.inicio))
+        ) {
+          directorReciente = una
+          directorFase = f
+        }
+      }
+    }
+  }
   const porId = new Map(otros.map(una => [una.id, una]))
 
   // Padre válido: otro activo no director, sin ciclo al subir por sus ancestros.
@@ -182,7 +321,16 @@ export function construirArbol(lista: readonly EjecucionAgente[]): Arbol {
     return padre
   }
 
-  const nodos = new Map(otros.map(una => [una.id, { ejecucion: una, hijos: [] } as NodoArbol]))
+  const nodos = new Map(
+    otros.map(una => [
+      una.id,
+      {
+        ejecucion: una,
+        hijos: [],
+        fase: (ahora === undefined ? undefined : faseAgente(una, ahora, lista)) ?? 'trabajando',
+      } as NodoArbol,
+    ]),
+  )
   const raiz: NodoArbol[] = []
   for (const una of otros) {
     const nodo = nodos.get(una.id)!
@@ -190,10 +338,15 @@ export function construirArbol(lista: readonly EjecucionAgente[]): Arbol {
     if (padre) nodos.get(padre.id)!.hijos.push(nodo)
     else raiz.push(nodo)
   }
-  return { director, directoresActivos: directores.length, hijos: raiz }
+  return { director, directoresActivos: directores.length, hijos: raiz, directorFase, directorReciente }
 }
 
-export type LineaArbol = { ejecucion: EjecucionAgente; prefijo: string; prefijoDetalle: string }
+export type LineaArbol = {
+  ejecucion: EjecucionAgente
+  prefijo: string
+  prefijoDetalle: string
+  fase: Fase
+}
 
 /** Prefijo de la fila de detalle de la raíz. */
 export function prefijoDetalleRaiz(arbol: Arbol): string {
@@ -211,12 +364,63 @@ export function lineasArbol(arbol: Arbol): LineaArbol[] {
         ejecucion: nodo.ejecucion,
         prefijo: acumulado + (ultimo ? '└─ ' : '├─ '),
         prefijoDetalle: rama + (nodo.hijos.length ? '│ ' : '  '),
+        fase: nodo.fase,
       })
       visitar(nodo.hijos, rama)
     })
   }
   visitar(arbol.hijos, '')
   return salida
+}
+
+/** Figura de un nodo: Svg en las superficies que lo dibujan, texto en la terminal. */
+type Elementos = {
+  Box: ElementConstructor<BoxProps>
+  Text: ElementConstructor<TextProps>
+  Svg?: ElementConstructor<SvgProps>
+}
+
+function figuraNodo(
+  { Box, Text, Svg }: Elementos,
+  clave: string,
+  rol: string,
+  fase: Fase,
+  color: string,
+  nombre: string,
+  tarea: string | undefined,
+  transcurridoMs: number,
+  colorSvg?: string,
+) {
+  if (Svg) {
+    return (
+      <Svg
+        key={`${clave}-figura`}
+        source={personajeSvg({
+          rol,
+          fase,
+          color: colorSvg ?? COLOR_SVG[rol] ?? COLOR_SVG_NEUTRO,
+          transcurridoMs,
+          tamano: 32,
+          titulo: tarea || nombre,
+        })}
+        alt={altPersonaje(nombre, fase, tarea || undefined)}
+        width={32}
+        height={32}
+        isInteractive
+      />
+    )
+  }
+  const [a, b] = figuraTexto(rol, fase)
+  return (
+    <Box key={`${clave}-figura`} flexDirection="column">
+      <Text mono color={fase === 'preguntando' ? VIOLETA : color}>
+        {a}
+      </Text>
+      <Text mono color={fase === 'preguntando' ? VIOLETA : color}>
+        {b}
+      </Text>
+    </Box>
+  )
 }
 
 const ESTADO_INFORME: Record<'completed' | 'failed' | 'stopped', EstadoAgente> = {
@@ -266,6 +470,8 @@ export const register: Register = on => {
       if (e.subagentType.startsWith(PREFIJO)) {
         void $.ui.open({ id: PANEL, title: 'Equipo de agentes' })
       }
+      repintarEn($, SOBRE_MS)
+      armarReloj($, true)
     }
 
     return lanzado
@@ -274,15 +480,38 @@ export const register: Register = on => {
   // Fin de un subagente: su informe dice si terminó, falló o se detuvo.
   on('agent.report', async ($, e, next) => {
     const fin = await $.clock.now()
-    const estado = ESTADO_INFORME[e.status]
+    const texto = e.text ?? ''
+    const director = esDirector(e.subagentType)
+    const preguntando = e.status === 'completed' && esPregunta(texto, director)
+    const pregunta = preguntando ? extraerPregunta(texto, 160, director) : undefined
+    const estado: EstadoAgente = preguntando ? 'preguntando' : ESTADO_INFORME[e.status]
     await update($, ejecuciones, lista =>
       lista.map(una =>
-        una.id === e.agentId ? { ...una, estado, fin: una.fin ?? fin } : una,
+        una.id === e.agentId
+          ? { ...una, estado, fin: una.fin ?? fin, ...(pregunta !== undefined ? { pregunta } : {}) }
+          : una,
       ),
     )
 
+    repintarEn($, DESPEDIDA_MS)
+    armarReloj($, await hayActividad($))
+
     return next(e)
   }).catch(($, e, next) => next(e)) // si el panel falla, el informe llega igual
+
+  // Al acabar la sesión no se deja ningún timer vivo.
+  on('session.end', async ($, e, next) => {
+    reiniciarTemporizadores()
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Cada medida de la sesión (contexto, límites) repinta la sección "Uso".
+  on('session.measure', async ($, e, next) => {
+    await update($, pulso, n => n + 1)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   // Fin de cada turno de un subagente: sumamos sus tokens y su coste estimado.
   on('turn.complete', async ($, e, next) => {
@@ -313,64 +542,138 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const el = $.ui.resolve(e)
+    const { Box, Text } = el
+    const Svg = e.surface !== 'terminal' && 'Svg' in el ? el.Svg : undefined
+    await read($, pulso) // suscribe el panel a los repintados
     const lista = await read($, ejecuciones)
-    const arbol = construirArbol(lista)
+    const ahora = await $.clock.now()
+    const arbol = construirArbol(lista, ahora)
     const lineas = lineasArbol(arbol)
     const { director } = arbol
     const terminados = lista.filter(una => una.estado !== 'trabajando')
     const porAgente = agruparPorAgente(lista)
     const total = sumar(lista)
-    const sesion = (await $.session.usage()).cost
+    const medida = await $.session.usage()
+    const sesion = medida.cost
+    const uso = filasUso(medida, ahora)
     const filas = Math.max(
       3,
-      (e.viewport?.rows ?? 30) - 14 - (director ? 1 : 0) - lineas.length * 2 - porAgente.length,
+      (e.viewport?.rows ?? 30) - 14 - (uso.length + 2) - 1 - lineas.length * 2 - porAgente.length,
     )
 
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
-          <Text bold>Ahora</Text>
-          <Box flexDirection="column">
-            <Text mono wrap="truncate-end">
-              <Text
-                key="raiz-nombre"
-                bold
-                color={director ? ESTILOS.director!.color : GRIS}
-              >
-                {ESTILOS.director!.icono} Director
-                {arbol.directoresActivos > 1 ? ` ×${arbol.directoresActivos}` : ''}
-              </Text>
-              <Text dimColor>
-                {director
-                  ? ` · ${modeloCorto(director.modelo)} · desde ${hora(director.inicio)} · ${consumo(director)}`
-                  : ' · en espera'}
-              </Text>
+          <Text bold>Uso · {horaCorta(ahora)}</Text>
+          {uso.map(fila => (
+            <Text
+              key={`uso-${fila.etiqueta}`}
+              mono
+              wrap="truncate-end"
+              color={fila.pct === undefined ? undefined : COLOR_NIVEL[fila.nivel]}
+              dimColor={fila.pct === undefined}
+            >
+              {fila.pct === undefined
+                ? `${fila.etiqueta} · ${fila.detalle}`
+                : `${fila.etiqueta} ${barra(fila.pct)} ${Math.round(fila.pct)}%${fila.detalle ? ` · ${fila.detalle}` : ''}`}
             </Text>
-            {director && (
-              <Text mono dimColor wrap="truncate-end">
-                {prefijoDetalleRaiz(arbol)}
-                {director.descripcion || director.encargo}
-              </Text>
+          ))}
+        </Box>
+
+        <Box flexDirection="column">
+          <Text bold>Ahora</Text>
+          <Box key="raiz" flexDirection="row" gap={1}>
+            <Box flexDirection="column">
+              <Text mono dimColor>{' '}</Text>
+              <Text mono dimColor>{prefijoDetalleRaiz(arbol)}</Text>
+            </Box>
+            {figuraNodo(
+              { Box, Text, Svg },
+              'raiz',
+              'director',
+              arbol.directorFase,
+              director || arbol.directorFase !== 'reposo' ? ESTILOS.director!.color : GRIS,
+              nombreAgente(`${PREFIJO}director`),
+              (director ?? arbol.directorReciente)?.descripcion,
+              (director ?? arbol.directorReciente)
+                ? transcurrido((director ?? arbol.directorReciente)!, arbol.directorFase, ahora)
+                : 0,
+              director || arbol.directorFase !== 'reposo' ? COLOR_SVG.director : GRIS_SVG,
             )}
+            <Box flexDirection="column">
+              <Text mono wrap="truncate-end">
+                <Text
+                  key="raiz-nombre"
+                  bold
+                  color={director || arbol.directorReciente ? ESTILOS.director!.color : GRIS}
+                >
+                  {ESTILOS.director!.icono} Director
+                  {arbol.directoresActivos > 1 ? ` ×${arbol.directoresActivos}` : ''}
+                </Text>
+                <Text dimColor>
+                  {director
+                    ? ` · ${modeloCorto(director.modelo)} · desde ${hora(director.inicio)} · ${consumo(director)}`
+                    : arbol.directorReciente && arbol.directorFase === 'entregando'
+                      ? ` · entregó ✓ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`
+                      : arbol.directorReciente
+                        ? ''
+                        : ' · en espera'}
+                </Text>
+                {!director && arbol.directorReciente && arbol.directorFase === 'preguntando' && (
+                  <Text color={VIOLETA}>{` · pregunta: ${arbol.directorReciente.pregunta ?? ''}`}</Text>
+                )}
+              </Text>
+              <Text mono dimColor wrap="truncate-end">
+                {director ? director.descripcion || director.encargo : ''}
+              </Text>
+            </Box>
           </Box>
-          {lineas.map(({ ejecucion: una, prefijo, prefijoDetalle }) => {
+          {lineas.map(({ ejecucion: una, prefijo, prefijoDetalle, fase }) => {
             const estilo = estiloAgente(una.tipo)
+            const entrega = fase === 'entregando'
+            const pregunta = fase === 'preguntando'
             return (
-              <Box key={`nodo-${una.id}`} flexDirection="column">
-                <Text mono wrap="truncate-end">
-                  <Text dimColor>{prefijo}</Text>
-                  <Text key={`nodo-${una.id}-nombre`} bold color={estilo.color}>
-                    {estilo.icono} {nombreAgente(una.tipo)}
+              <Box key={`nodo-${una.id}`} flexDirection="row" gap={1}>
+                <Box flexDirection="column">
+                  <Text mono dimColor>{prefijo}</Text>
+                  <Text mono dimColor>{prefijoDetalle}</Text>
+                </Box>
+                {figuraNodo(
+                  { Box, Text, Svg },
+                  `nodo-${una.id}`,
+                  rolDe(una.tipo),
+                  fase,
+                  estilo.color,
+                  nombreAgente(una.tipo),
+                  una.descripcion || una.encargo,
+                  transcurrido(una, fase, ahora),
+                )}
+                <Box flexDirection="column">
+                  <Text mono wrap="truncate-end">
+                    <Text
+                      key={`nodo-${una.id}-nombre`}
+                      bold
+                      color={pregunta ? VIOLETA : estilo.color}
+                    >
+                      {entrega ? '→' : pregunta ? '?' : estilo.icono} {nombreAgente(una.tipo)}
+                    </Text>
+                    {entrega ? (
+                      <Text dimColor>
+                        {` · entregado ✓ · ${duracion((una.fin ?? una.inicio) - una.inicio)}`}
+                      </Text>
+                    ) : pregunta ? (
+                      <Text color={VIOLETA}>{` · pregunta: ${una.pregunta ?? ''}`}</Text>
+                    ) : (
+                      <Text dimColor>
+                        {` · ${modeloCorto(una.modelo)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
+                      </Text>
+                    )}
                   </Text>
-                  <Text dimColor>
-                    {` · ${modeloCorto(una.modelo)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
+                  <Text mono dimColor wrap="truncate-end">
+                    {una.descripcion || una.encargo}
                   </Text>
-                </Text>
-                <Text mono dimColor wrap="truncate-end">
-                  {prefijoDetalle}
-                  {una.descripcion || una.encargo}
-                </Text>
+                </Box>
               </Box>
             )
           })}

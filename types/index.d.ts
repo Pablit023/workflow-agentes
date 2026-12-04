@@ -1,5 +1,5 @@
 /** Estado en el que está una ejecución de un agente. */
-export type EstadoAgente = 'trabajando' | 'completado' | 'fallido' | 'detenido'
+export type EstadoAgente = 'trabajando' | 'completado' | 'fallido' | 'detenido' | 'preguntando'
 
 /** Una ejecución de un subagente, tal como la muestra el panel. */
 export type EjecucionAgente = {
@@ -14,6 +14,8 @@ export type EjecucionAgente = {
   /** Modelo con el que corre (id o alias). */
   modelo: string
   estado: EstadoAgente
+  /** Si termina preguntando: primera línea útil de la pregunta (máx. 160 caracteres). */
+  pregunta?: string
   /** Agente que lo lanzó; ausente si lo lanzó la conversación principal. */
   padre?: string
   /** Momento de inicio y de fin, en milisegundos. */
@@ -41,6 +43,8 @@ declare module 'claude-code' {
   interface PluginState {
     'workflow-agentes': {
       ejecuciones: Shaped<EjecucionAgente[]>
+      /** Contador que fuerza el repintado del panel (timers y medidas de sesión). */
+      pulso: number
     }
   }
 }

@@ -1,4 +1,5 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+import { DESPEDIDA_MS } from '../hooks/fases'
 
 const PANEL = {
   plugin: 'workflow-agentes',
@@ -19,7 +20,7 @@ const SUPERFICIES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 test('un agente del workflow aparece como activo y pasa al historial al terminar', async ($, on) => {
   // Nada hay debajo del plugin: cada hook de aquí hace de motor.
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('clock.now', () => ({ value: 1_000_000 }))
+  const reloj = mock.clock(on, { now: 1_000_000 })
   on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }) as never)
   on('agent.spawn', () => ({ agentId: 'a1', model: 'claude-sonnet-5-5' }))
   on('agent.report', (_, e) => ({ text: e.text, review: { cleared: true } }) as never)
@@ -46,6 +47,14 @@ test('un agente del workflow aparece como activo y pasa al historial al terminar
     text: 'hecho',
   } as never)
 
+  // Recién entregado sigue en el árbol unos segundos.
+  for (const surface of SUPERFICIES) {
+    const ui = await $.ui.mount({ ...PANEL, surface })
+    expect((await ui.find({ type: 'Text', text: /→ Programador/ }))?.text).toContain('entregado ✓')
+    await ui.unmount()
+  }
+  await reloj.advance(DESPEDIDA_MS)
+
   for (const surface of SUPERFICIES) {
     const ui = await $.ui.mount({ ...PANEL, surface })
     // Con la raíz siempre visible, "sin agentes" es el Director en espera.
@@ -58,6 +67,7 @@ test('un agente del workflow aparece como activo y pasa al historial al terminar
 })
 
 test('lo que guardó una versión anterior se descarta', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
   on('state.get', () => ({ value: { value: [{ tipo: 'viejo' }], version: 1 } }))
   on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }) as never)
 
