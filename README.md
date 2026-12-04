@@ -12,8 +12,10 @@ Plugin de Claude Code con un equipo de agentes coordinados por un **Director**, 
 
 | Comando | Qué hace |
 | --- | --- |
-| `/workflow <tarea>` | Entrega la tarea al Director, que la divide y la reparte entre el equipo. |
+| `/workflow-agentes:workflow <tarea>` | Entrega la tarea al Director, que la divide y la reparte entre el equipo. |
 | `/agentes` | Abre el panel del equipo (se abre solo la primera vez que trabaja un agente del workflow). |
+
+Los comandos de un plugin llevan su nombre delante: escribe `/workflow-agentes` y el menú te muestra lo que trae. Si acabas de instalarlo, abre una sesión nueva (o reinicia la app) para que aparezca.
 
 También puedes pedir en lenguaje natural "que lo haga el equipo de agentes" o lanzar un agente concreto, por ejemplo `workflow-agentes:explorador`.
 
@@ -34,7 +36,7 @@ También puedes pedir en lenguaje natural "que lo haga el equipo de agentes" o l
 
 ```mermaid
 flowchart TD
-    U([Usuario]) -->|/workflow| D{Director}
+    U([Usuario]) -->|/workflow-agentes:workflow| D{Director}
     D --> E[Explorador]
     D --> P[Planificador]
     P --> PR[Programador]

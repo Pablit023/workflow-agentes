@@ -7,7 +7,7 @@ El plugin tiene tres partes independientes que viven en la misma carpeta:
   plugin.json         manifiesto del plugin
   marketplace.json    para instalarlo desde GitHub
 agents/               un .md por agente, con su modelo en el frontmatter
-skills/workflow/      skill /workflow: entrega la tarea al Director
+skills/workflow/      skill /workflow-agentes:workflow: entrega la tarea al Director
 hooks/
   hooks.json          declara el módulo de hooks del panel
   register.tsx        el panel: escucha los eventos de subagente y lo pinta

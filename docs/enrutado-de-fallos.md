@@ -27,7 +27,7 @@ stateDiagram-v2
 1. El Director lleva un contador **por problema**: mismo paso y mismo error o síntoma.
 2. Al tercer fallo seguido del Programador en lo mismo (o al segundo, si el error es idéntico), deja de reintentar y lo trata como fallo de diseño: va al Planificador con los intentos y los errores.
 3. Con el plan nuevo, el contador vuelve a cero.
-4. Si después de replanificar vuelve a fallar en lo mismo, o el Planificador no encuentra otra vía, el Director para y devuelve un bloque `## Pregunta para el usuario`. La skill `/workflow` se lo hace llegar al usuario tal cual y espera su respuesta.
+4. Si después de replanificar vuelve a fallar en lo mismo, o el Planificador no encuentra otra vía, el Director para y devuelve un bloque `## Pregunta para el usuario`. La skill `/workflow-agentes:workflow` se lo hace llegar al usuario tal cual y espera su respuesta.
 
 ## Por qué así
 
