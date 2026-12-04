@@ -60,20 +60,25 @@ El detalle del enrutado y del escalado está en [docs/enrutado-de-fallos.md](doc
 
 ## El panel
 
+En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él en forma de árbol.
+
 ```
 Ahora
-● Programador · sonnet · desde 12:41:05 · ↑48,2k ↓3,1k · ~$0,05
-  Implementar validación del formulario
+★ Director · opus · desde 12:40:58 · ↑61,0k ↓5,4k · ~$0,32
+│ Implementar validación del formulario
+└─ λ Programador · sonnet · desde 12:41:05 · ↑48,2k ↓3,1k · ~$0,05
+     Implementar validación del formulario
 
 Historial
 ✓ Planificador · Plan de la validación · 1m 12s · ↑22,0k ↓4,8k · ~$0,19
 ✓ Explorador · Mapa de /src/forms · 18s · ↑15,3k ↓900 · <$0,01
 
 Tokens y coste
+Director · 1× · ↑61,0k ↓5,4k · ~$0,32
 Planificador · 1× · ↑22,0k ↓4,8k · ~$0,19
 Programador · 1× · ↑48,2k ↓3,1k · ~$0,05
 Explorador · 1× · ↑15,3k ↓900 · <$0,01
-Total agentes · ↑85,5k ↓8,8k · ~$0,24
+Total agentes · ↑146,5k ↓14,2k · ~$0,56
 Sesión completa según Claude Code: ~$0,61
 ```
 

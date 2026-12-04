@@ -61,3 +61,13 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 Los datos se guardan en `$.state` (clave `workflow-agentes.ejecuciones`), que sobrevive a las recargas del mod. El contrato de ese estado está en `types/index.d.ts`; si cambian sus campos, se sube la etiqueta `shape` del `atom` para descartar lo que guardó la versión anterior.
 
 Los hooks de `agent.spawn` y `agent.report` llevan `.catch(...)`: si el panel falla, el agente se lanza y su informe llega igual.
+
+### El árbol de "Ahora"
+
+La sección "Ahora" dibuja un árbol: el Director en la raíz y, debajo, los subagentes que trabajan. Para eso `hooks/register.tsx` exporta:
+
+- `construirArbol(lista)`: función pura. Elige el director (el más reciente si hay varios) y decide el padre de cada subagente activo.
+- `lineasArbol(arbol)`: función pura. Aplana el árbol en profundidad y devuelve el prefijo de dibujo (`├─`, `└─`, `│`) de cada fila.
+- `estiloAgente(tipo)` y `ESTILOS`: icono y color por tipo de agente. Los tipos ajenos al plugin usan el estilo neutro.
+
+Los tests de estas funciones están en `tests/arbol.test.tsx`. Las reglas de colgado y la tabla de iconos están en [docs/panel.md](panel.md).

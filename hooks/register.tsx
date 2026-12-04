@@ -121,6 +121,104 @@ const COLOR: Record<EstadoAgente, string> = {
   detenido: 'warning',
 }
 
+export type EstiloAgente = { icono: string; color: string }
+
+export const GRIS = 'inactive'
+
+export const ESTILOS: Record<string, EstiloAgente> = {
+  director: { icono: '★', color: 'claude' },
+  planificador: { icono: '◆', color: '#5B8DEF' },
+  revisor: { icono: '◎', color: '#B07CE8' },
+  programador: { icono: 'λ', color: '#3FB68B' },
+  tester: { icono: '▲', color: '#E0A030' },
+  investigador: { icono: '◈', color: '#E06C9F' },
+  explorador: { icono: '◐', color: '#3BB8C4' },
+  documentador: { icono: '¶', color: '#9AA5B1' },
+}
+
+export const ESTILO_DESCONOCIDO: EstiloAgente = { icono: '•', color: 'text' }
+
+/** Icono y color de un tipo de agente; el desconocido (o ajeno al plugin) usa el neutro. */
+export function estiloAgente(tipo: string): EstiloAgente {
+  if (!tipo.startsWith(PREFIJO)) return ESTILO_DESCONOCIDO
+  return ESTILOS[tipo.slice(PREFIJO.length)] ?? ESTILO_DESCONOCIDO
+}
+
+export function esDirector(tipo: string): boolean {
+  return tipo === `${PREFIJO}director`
+}
+
+export type NodoArbol = { ejecucion: EjecucionAgente; hijos: NodoArbol[] }
+export type Arbol = {
+  director?: EjecucionAgente
+  directoresActivos: number
+  hijos: NodoArbol[]
+}
+
+/** Árbol de los agentes que trabajan: Director en la raíz y cada uno bajo su padre activo. */
+export function construirArbol(lista: readonly EjecucionAgente[]): Arbol {
+  const activos = lista.filter(una => una.estado === 'trabajando')
+  const directores = activos.filter(una => esDirector(una.tipo))
+  const director = directores.reduce<EjecucionAgente | undefined>(
+    (mejor, una) => (!mejor || una.inicio >= mejor.inicio ? una : mejor),
+    undefined,
+  )
+  const otros = activos
+    .filter(una => !esDirector(una.tipo))
+    .sort((a, b) => a.inicio - b.inicio)
+  const porId = new Map(otros.map(una => [una.id, una]))
+
+  // Padre válido: otro activo no director, sin ciclo al subir por sus ancestros.
+  const padreDe = (una: EjecucionAgente): EjecucionAgente | undefined => {
+    const padre = una.padre ? porId.get(una.padre) : undefined
+    if (!padre) return undefined
+    const vistos = new Set([una.id])
+    let actual: EjecucionAgente | undefined = padre
+    while (actual) {
+      if (vistos.has(actual.id)) return undefined
+      vistos.add(actual.id)
+      actual = actual.padre ? porId.get(actual.padre) : undefined
+    }
+    return padre
+  }
+
+  const nodos = new Map(otros.map(una => [una.id, { ejecucion: una, hijos: [] } as NodoArbol]))
+  const raiz: NodoArbol[] = []
+  for (const una of otros) {
+    const nodo = nodos.get(una.id)!
+    const padre = padreDe(una)
+    if (padre) nodos.get(padre.id)!.hijos.push(nodo)
+    else raiz.push(nodo)
+  }
+  return { director, directoresActivos: directores.length, hijos: raiz }
+}
+
+export type LineaArbol = { ejecucion: EjecucionAgente; prefijo: string; prefijoDetalle: string }
+
+/** Prefijo de la fila de detalle de la raíz. */
+export function prefijoDetalleRaiz(arbol: Arbol): string {
+  return arbol.hijos.length ? '│ ' : '  '
+}
+
+/** Aplana el árbol en profundidad con los prefijos de dibujo de cada fila. */
+export function lineasArbol(arbol: Arbol): LineaArbol[] {
+  const salida: LineaArbol[] = []
+  const visitar = (nodos: NodoArbol[], acumulado: string) => {
+    nodos.forEach((nodo, i) => {
+      const ultimo = i === nodos.length - 1
+      const rama = acumulado + (ultimo ? '   ' : '│  ')
+      salida.push({
+        ejecucion: nodo.ejecucion,
+        prefijo: acumulado + (ultimo ? '└─ ' : '├─ '),
+        prefijoDetalle: rama + (nodo.hijos.length ? '│ ' : '  '),
+      })
+      visitar(nodo.hijos, rama)
+    })
+  }
+  visitar(arbol.hijos, '')
+  return salida
+}
+
 const ESTADO_INFORME: Record<'completed' | 'failed' | 'stopped', EstadoAgente> = {
   completed: 'completado',
   failed: 'fallido',
@@ -217,37 +315,65 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const lista = await read($, ejecuciones)
-    const activos = lista.filter(una => una.estado === 'trabajando')
+    const arbol = construirArbol(lista)
+    const lineas = lineasArbol(arbol)
+    const { director } = arbol
     const terminados = lista.filter(una => una.estado !== 'trabajando')
     const porAgente = agruparPorAgente(lista)
     const total = sumar(lista)
     const sesion = (await $.session.usage()).cost
     const filas = Math.max(
       3,
-      (e.viewport?.rows ?? 30) - 14 - activos.length * 2 - porAgente.length,
+      (e.viewport?.rows ?? 30) - 14 - (director ? 1 : 0) - lineas.length * 2 - porAgente.length,
     )
 
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Text bold>Ahora</Text>
-          {activos.length === 0 && <Text dimColor>Ningún agente trabajando.</Text>}
-          {activos.map(una => (
-            <Box flexDirection="column">
-              <Text>
-                <Text color={COLOR[una.estado]}>{ICONO[una.estado]} </Text>
-                <Text bold>{nombreAgente(una.tipo)}</Text>
-                <Text dimColor>
-                  {' '}
-                  · {modeloCorto(una.modelo)} · desde {hora(una.inicio)} · {consumo(una)}
-                </Text>
+          <Box flexDirection="column">
+            <Text mono wrap="truncate-end">
+              <Text
+                key="raiz-nombre"
+                bold
+                color={director ? ESTILOS.director!.color : GRIS}
+              >
+                {ESTILOS.director!.icono} Director
+                {arbol.directoresActivos > 1 ? ` ×${arbol.directoresActivos}` : ''}
               </Text>
               <Text dimColor>
-                {'  '}
-                {una.descripcion || una.encargo}
+                {director
+                  ? ` · ${modeloCorto(director.modelo)} · desde ${hora(director.inicio)} · ${consumo(director)}`
+                  : ' · en espera'}
               </Text>
-            </Box>
-          ))}
+            </Text>
+            {director && (
+              <Text mono dimColor wrap="truncate-end">
+                {prefijoDetalleRaiz(arbol)}
+                {director.descripcion || director.encargo}
+              </Text>
+            )}
+          </Box>
+          {lineas.map(({ ejecucion: una, prefijo, prefijoDetalle }) => {
+            const estilo = estiloAgente(una.tipo)
+            return (
+              <Box key={`nodo-${una.id}`} flexDirection="column">
+                <Text mono wrap="truncate-end">
+                  <Text dimColor>{prefijo}</Text>
+                  <Text key={`nodo-${una.id}-nombre`} bold color={estilo.color}>
+                    {estilo.icono} {nombreAgente(una.tipo)}
+                  </Text>
+                  <Text dimColor>
+                    {` · ${modeloCorto(una.modelo)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
+                  </Text>
+                </Text>
+                <Text mono dimColor wrap="truncate-end">
+                  {prefijoDetalle}
+                  {una.descripcion || una.encargo}
+                </Text>
+              </Box>
+            )
+          })}
         </Box>
 
         <Box flexDirection="column">
@@ -257,7 +383,7 @@ export const register: Register = on => {
             .slice(-filas)
             .reverse()
             .map(una => (
-              <Text>
+              <Text key={`hist-${una.id}`}>
                 <Text color={COLOR[una.estado]}>{ICONO[una.estado]} </Text>
                 <Text>{nombreAgente(una.tipo)}</Text>
                 <Text dimColor>
@@ -273,7 +399,7 @@ export const register: Register = on => {
           <Text bold>Tokens y coste</Text>
           {porAgente.length === 0 && <Text dimColor>Sin consumo todavía.</Text>}
           {porAgente.map(grupo => (
-            <Text>
+            <Text key={`gasto-${grupo.tipo}`}>
               <Text>{nombreAgente(grupo.tipo)}</Text>
               <Text dimColor>
                 {' '}
