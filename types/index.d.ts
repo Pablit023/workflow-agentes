@@ -1,0 +1,30 @@
+/** Estado en el que está una ejecución de un agente. */
+export type EstadoAgente = 'trabajando' | 'completado' | 'fallido' | 'detenido'
+
+/** Una ejecución de un subagente, tal como la muestra el panel. */
+export type EjecucionAgente = {
+  /** Id del subagente que da el motor (`agentId`). */
+  id: string
+  /** Tipo de agente tal como se lanzó (`workflow-agentes:programador`, `Explore`...). */
+  tipo: string
+  /** Descripción corta de la tarea que dio quien lo lanzó. */
+  descripcion: string
+  /** Primeras líneas del encargo, para ver la tarea con más detalle. */
+  encargo: string
+  /** Modelo con el que corre (id o alias). */
+  modelo: string
+  estado: EstadoAgente
+  /** Agente que lo lanzó; ausente si lo lanzó la conversación principal. */
+  padre?: string
+  /** Momento de inicio y de fin, en milisegundos. */
+  inicio: number
+  fin?: number
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'workflow-agentes': {
+      ejecuciones: Shaped<EjecucionAgente[]>
+    }
+  }
+}
