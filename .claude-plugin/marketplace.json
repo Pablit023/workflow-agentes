@@ -1,6 +1,10 @@
 {
   "name": "workflow-agentes",
-  "owner": { "name": "Pablito", "url": "https://github.com/Pablit023" },
+  "description": "Marketplace del plugin workflow-agentes: un equipo de agentes coordinados por un Director.",
+  "owner": {
+    "name": "Pablito",
+    "url": "https://github.com/Pablit023"
+  },
   "plugins": [
     {
       "name": "workflow-agentes",
