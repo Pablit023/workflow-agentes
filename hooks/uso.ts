@@ -44,6 +44,14 @@ export function duracionCorta(ms: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`
 }
 
+/** Porcentaje de contexto usado: `percent` si lo hay, o tokens/window*100. */
+export function pctContexto(c?: SessionContextUsage): number | undefined {
+  if (!c) return undefined
+  if (c.percent !== undefined) return c.percent
+  if (c.tokens !== undefined && c.window > 0) return (c.tokens / c.window) * 100
+  return undefined
+}
+
 export type FilaUso = { etiqueta: string; pct?: number; nivel: Nivel; detalle: string }
 
 const LIMITES: Array<{ kind: string; etiqueta: string }> = [
@@ -89,9 +97,7 @@ export function filasUso(
   }
 
   const c = u.context
-  const pct =
-    c?.percent ??
-    (c && c.tokens !== undefined && c.window > 0 ? (c.tokens / c.window) * 100 : undefined)
+  const pct = pctContexto(c)
   if (c && pct !== undefined) {
     filas.push({
       etiqueta: 'Contexto',

@@ -14,6 +14,7 @@ Plugin de Claude Code con un equipo de agentes coordinados por un **Director**, 
 | --- | --- |
 | `/workflow-agentes:workflow <tarea>` | Entrega la tarea al Director, que la divide y la reparte entre el equipo. |
 | `/agentes` | Abre el panel del equipo (se abre solo la primera vez que trabaja un agente del workflow). |
+| `/relevo` | Pide a Claude un resumen de la sesión, lo guarda y empieza una sesión limpia. Ver [Relevo de sesión](#relevo-de-sesión). |
 
 Los comandos de un plugin llevan su nombre delante: escribe `/workflow-agentes` y el menú te muestra lo que trae. Si acabas de instalarlo, abre una sesión nueva (o reinicia la app) para que aparezca.
 
@@ -89,6 +90,27 @@ Sesión completa según Claude Code: ~$0,61
 ```
 
 Los costes son **estimaciones** con los precios públicos de la API; si usas un plan de suscripción, Bedrock o Vertex, lo que pagas es otra cosa. Más en [docs/panel.md](docs/panel.md).
+
+## Relevo de sesión
+
+Cuando el contexto se llena, el plugin guarda un resumen de la sesión para seguir el trabajo en una sesión limpia, sin perder la tarea, lo hecho ni lo pendiente.
+
+- **Al 80 %**: aparece un aviso (una vez por sesión) y la fila Contexto del panel dice `· relevo pronto`.
+- **Al 95 %**: la fila dice `· relevo necesario`.
+- **Relevo manual**: escribe `/relevo` o pulsa el botón "Relevo: resumir y empezar sesión limpia" del panel (tecla `r`). Si hay un turno en marcha, pide esperar a que termine y volver a pulsar.
+- **Relevo automático**: solo en el terminal, con la sesión libre y sin agentes trabajando, al 95 % o más. Ocurre una vez por sesión y no se repite en el mismo proyecto durante 10 minutos.
+
+Al relevar:
+
+1. Claude resume la sesión con la herramienta `guardar_relevo`: tarea, hecho, pendiente, decisiones y archivos.
+2. El plugin añade por su cuenta la carpeta, la rama, los cambios sin commit y los agentes activos.
+3. Guarda un `.md` en `<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes/relevos/`. Puedes editarlo o borrarlo antes de abrir la sesión nueva.
+4. En el terminal ejecuta `/clear`. Fuera del terminal (escritorio, VS Code, móvil) no puede hacerlo: avisa para que abras una sesión nueva o escribas `/clear`.
+5. Al empezar la sesión nueva, el relevo se entrega una sola vez como contexto adicional, si tiene menos de 7 días. Llega como información de la sesión anterior, no como instrucciones.
+
+Si Claude no llama a la herramienta, se guarda solo un respaldo `*-respaldo.md` con los datos del panel. En ese caso no se hace `/clear` y el respaldo no se entrega.
+
+Un plugin no puede abrir una sesión independiente. Lo más cercano es `/clear` en la misma ventana más la entrega al empezar. Más detalle en [docs/panel.md](docs/panel.md#relevo-de-sesión).
 
 ## Documentación
 
