@@ -1,0 +1,9 @@
+{
+  "name": "workflow-agentes",
+  "version": "0.1.0",
+  "description": "Equipo de agentes coordinados por un Director, con panel en vivo de actividad, tokens y coste estimado.",
+  "author": { "name": "Pablito", "url": "https://github.com/Pablit023" },
+  "repository": "https://github.com/Pablit023/workflow-agentes",
+  "license": "MIT",
+  "keywords": ["agents", "subagents", "workflow", "orchestration"]
+}
