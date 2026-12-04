@@ -36,5 +36,5 @@ npx -p typescript@5 tsc -p .
 
 1. Carga el plugin con `--plugin-dir`.
 2. Abre un proyecto de prueba y escribe `/workflow añade un test para la función X`.
-3. Mira el panel: deberían aparecer el Director, luego el Explorador o el Planificador, y así sucesivamente.
+3. Mira el panel: el Director aparece arriba en "Ahora" y, debajo de él, el Explorador o el Planificador como ramas del árbol. Cada subagente desaparece de "Ahora" al terminar y pasa a "Historial".
 4. Para probar el enrutado, pide algo imposible tal cual (por ejemplo, usar una API que no existe) y comprueba que el Director replanifica y, al final, te hace una pregunta.

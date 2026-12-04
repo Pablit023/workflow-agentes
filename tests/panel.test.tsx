@@ -48,7 +48,10 @@ test('un agente del workflow aparece como activo y pasa al historial al terminar
 
   for (const surface of SUPERFICIES) {
     const ui = await $.ui.mount({ ...PANEL, surface })
-    expect(await ui.find({ type: 'Text', text: /Ningún agente trabajando/ })).toBeTruthy()
+    // Con la raíz siempre visible, "sin agentes" es el Director en espera.
+    expect(await ui.find({ type: 'Text', text: /en espera/ })).toBeTruthy()
+    // El Programador ya no tiene nodo en el árbol (solo queda la fila ✓ del Historial).
+    expect(await ui.find({ type: 'Text', text: /^λ Programador/ })).toBeFalsy()
     expect((await ui.find({ type: 'Text', text: /✓ Programador/ }))?.text).toContain('Implementar paso 2')
     await ui.unmount()
   }
@@ -59,6 +62,6 @@ test('lo que guardó una versión anterior se descarta', async ($, on) => {
   on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }) as never)
 
   const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /Ningún agente trabajando/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /en espera/ })).toBeTruthy()
   await ui.unmount()
 })
