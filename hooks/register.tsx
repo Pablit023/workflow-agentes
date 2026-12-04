@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { EjecucionAgente, EstadoAgente } from '../types'
+import { costeEstimado, dolares, tokensCorto } from './precios'
 
 const PANEL = 'workflow-agentes'
 const PREFIJO = 'workflow-agentes:'
@@ -12,7 +13,7 @@ const MAX_HISTORIAL = 200
 const ejecuciones = atom(
   { plugin: 'workflow-agentes', key: 'ejecuciones' } as const,
   [],
-  { shape: 'ejecuciones-1' },
+  { shape: 'ejecuciones-2' },
 )
 
 const NOMBRES: Record<string, string> = {
@@ -62,6 +63,48 @@ function hora(ms: number): string {
 function primeraLinea(texto: string, max: number): string {
   const linea = texto.trim().split('\n').find(l => l.trim() !== '') ?? ''
   return linea.length > max ? `${linea.slice(0, max - 1)}…` : linea
+}
+
+type Gasto = Pick<EjecucionAgente, 'tokens' | 'costeUsd' | 'precioAproximado'>
+
+/** "↑12,3k ↓1,2k · ~$0,04": entrada (con caché) y salida, y el coste estimado. */
+export function consumo(g: Gasto): string {
+  const entrada = g.tokens.entrada + g.tokens.lecturaCache + g.tokens.escrituraCache
+  return `↑${tokensCorto(entrada)} ↓${tokensCorto(g.tokens.salida)} · ~${dolares(g.costeUsd)}`
+}
+
+/** Suma el gasto de varias ejecuciones. */
+export function sumar(lista: readonly Gasto[]): Gasto {
+  return lista.reduce<Gasto>(
+    (acc, una) => ({
+      tokens: {
+        entrada: acc.tokens.entrada + una.tokens.entrada,
+        salida: acc.tokens.salida + una.tokens.salida,
+        lecturaCache: acc.tokens.lecturaCache + una.tokens.lecturaCache,
+        escrituraCache: acc.tokens.escrituraCache + una.tokens.escrituraCache,
+      },
+      costeUsd: acc.costeUsd + una.costeUsd,
+      precioAproximado: acc.precioAproximado || una.precioAproximado,
+    }),
+    {
+      tokens: { entrada: 0, salida: 0, lecturaCache: 0, escrituraCache: 0 },
+      costeUsd: 0,
+      precioAproximado: false,
+    },
+  )
+}
+
+/** Agrupa las ejecuciones por tipo de agente, de más a menos coste. */
+export function agruparPorAgente(
+  lista: readonly EjecucionAgente[],
+): Array<Gasto & { tipo: string; veces: number }> {
+  const tipos = [...new Set(lista.map(una => una.tipo))]
+  return tipos
+    .map(tipo => {
+      const suyas = lista.filter(una => una.tipo === tipo)
+      return { tipo, veces: suyas.length, ...sumar(suyas) }
+    })
+    .sort((a, b) => b.costeUsd - a.costeUsd)
 }
 
 const ICONO: Record<EstadoAgente, string> = {
@@ -114,6 +157,9 @@ export const register: Register = on => {
         estado: 'trabajando',
         padre: e.parentAgentId,
         inicio,
+        tokens: { entrada: 0, salida: 0, lecturaCache: 0, escrituraCache: 0 },
+        costeUsd: 0,
+        precioAproximado: false,
       }
       await update($, ejecuciones, lista =>
         [...lista, ejecucion].slice(-MAX_HISTORIAL),
@@ -140,12 +186,46 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e)) // si el panel falla, el informe llega igual
 
+  // Fin de cada turno de un subagente: sumamos sus tokens y su coste estimado.
+  on('turn.complete', async ($, e, next) => {
+    const uso = e.usage
+    if (e.agentId && uso) {
+      const coste = costeEstimado(uso.model, uso)
+      await update($, ejecuciones, lista =>
+        lista.map(una =>
+          una.id === e.agentId
+            ? {
+                ...una,
+                tokens: {
+                  entrada: una.tokens.entrada + uso.input_tokens,
+                  salida: una.tokens.salida + uso.output_tokens,
+                  lecturaCache: una.tokens.lecturaCache + uso.cache_read_input_tokens,
+                  escrituraCache:
+                    una.tokens.escrituraCache + uso.cache_creation_input_tokens,
+                },
+                costeUsd: una.costeUsd + (coste?.usd ?? 0),
+                precioAproximado: una.precioAproximado || !coste?.exacto,
+              }
+            : una,
+        ),
+      )
+    }
+
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const lista = await read($, ejecuciones)
     const activos = lista.filter(una => una.estado === 'trabajando')
     const terminados = lista.filter(una => una.estado !== 'trabajando')
-    const filas = Math.max(3, (e.viewport?.rows ?? 30) - 8 - activos.length * 2)
+    const porAgente = agruparPorAgente(lista)
+    const total = sumar(lista)
+    const sesion = (await $.session.usage()).cost
+    const filas = Math.max(
+      3,
+      (e.viewport?.rows ?? 30) - 14 - activos.length * 2 - porAgente.length,
+    )
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -159,7 +239,7 @@ export const register: Register = on => {
                 <Text bold>{nombreAgente(una.tipo)}</Text>
                 <Text dimColor>
                   {' '}
-                  · {modeloCorto(una.modelo)} · desde {hora(una.inicio)}
+                  · {modeloCorto(una.modelo)} · desde {hora(una.inicio)} · {consumo(una)}
                 </Text>
               </Text>
               <Text dimColor>
@@ -183,10 +263,38 @@ export const register: Register = on => {
                 <Text dimColor>
                   {' '}
                   · {una.descripcion || una.encargo} ·{' '}
-                  {duracion((una.fin ?? una.inicio) - una.inicio)}
+                  {duracion((una.fin ?? una.inicio) - una.inicio)} · {consumo(una)}
                 </Text>
               </Text>
             ))}
+        </Box>
+
+        <Box flexDirection="column">
+          <Text bold>Tokens y coste</Text>
+          {porAgente.length === 0 && <Text dimColor>Sin consumo todavía.</Text>}
+          {porAgente.map(grupo => (
+            <Text>
+              <Text>{nombreAgente(grupo.tipo)}</Text>
+              <Text dimColor>
+                {' '}
+                · {grupo.veces}× · {consumo(grupo)}
+              </Text>
+            </Text>
+          ))}
+          <Text>
+            <Text bold>Total agentes</Text>
+            <Text dimColor> · {consumo(total)}</Text>
+          </Text>
+          {sesion && (
+            <Text dimColor>
+              Sesión completa según Claude Code: ~{dolares(sesion.usd)}
+            </Text>
+          )}
+          <Text dimColor>
+            Costes estimados con precios públicos de la API
+            {total.precioAproximado ? ' (algún modelo con precio aproximado)' : ''}. La
+            factura real es la que manda.
+          </Text>
         </Box>
       </Box>
     )
