@@ -20,6 +20,7 @@ test('un agente del workflow aparece como activo y pasa al historial al terminar
   // Nada hay debajo del plugin: cada hook de aquí hace de motor.
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }) as never)
   on('agent.spawn', () => ({ agentId: 'a1', model: 'claude-sonnet-5-5' }))
   on('agent.report', (_, e) => ({ text: e.text, review: { cleared: true } }) as never)
 
@@ -55,6 +56,7 @@ test('un agente del workflow aparece como activo y pasa al historial al terminar
 
 test('lo que guardó una versión anterior se descarta', async ($, on) => {
   on('state.get', () => ({ value: { value: [{ tipo: 'viejo' }], version: 1 } }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: {}, rateLimits: [] } }) as never)
 
   const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /Ningún agente trabajando/ })).toBeTruthy()

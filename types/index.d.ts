@@ -19,6 +19,22 @@ export type EjecucionAgente = {
   /** Momento de inicio y de fin, en milisegundos. */
   inicio: number
   fin?: number
+  /** Tokens acumulados de todos sus turnos, como los da la API. */
+  tokens: TokensAgente
+  /** Coste estimado en dólares según la tabla de precios del plugin. */
+  costeUsd: number
+  /** True si algún turno usó un modelo sin precio conocido (o deducido por familia). */
+  precioAproximado: boolean
+}
+
+export type TokensAgente = {
+  /** Entrada sin caché. */
+  entrada: number
+  salida: number
+  /** Entrada servida desde la caché. */
+  lecturaCache: number
+  /** Entrada escrita en la caché. */
+  escrituraCache: number
 }
 
 declare module 'claude-code' {
