@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: Arranca el workflow de agentes para una tarea de desarrollo. Úsala cuando el usuario escriba /workflow, pida "usa el equipo de agentes", "que lo haga el Director" o quiera que una tarea grande se divida entre Planificador, Programador, Tester y Revisor.
+description: Arranca el workflow de agentes para una tarea de desarrollo. Úsala cuando el usuario escriba /workflow o /workflow-agentes:workflow, pida "usa el equipo de agentes", "que lo haga el Director" o quiera que una tarea grande se divida entre Planificador, Programador, Tester y Revisor.
 ---
 
 # Workflow de agentes
