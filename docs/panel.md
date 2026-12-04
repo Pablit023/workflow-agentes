@@ -14,7 +14,7 @@ La cabecera dice `Uso · HH:MM` con la hora del último repintado. Debajo hay un
 
 - **5 h** y **Semana**: el porcentaje del límite de cada ventana y cuánto falta para que reinicie (`reinicia en …`).
 - **Gasto**: solo aparece si la suscripción tiene límite de gasto.
-- **Contexto**: cuánto ocupa la ventana de contexto de la sesión, con tokens usados y total.
+- **Contexto**: cuánto ocupa la ventana de contexto de la sesión, con tokens usados y total. Desde el 80 % añade `· relevo pronto`, y desde el 95 % `· relevo necesario` (ver [Relevo de sesión](#relevo-de-sesión)).
 
 Ejemplo:
 
@@ -39,6 +39,8 @@ Sin datos, la fila sale en gris:
 - Si Claude Code aún no ha medido el contexto, la fila dice `Contexto · sin datos`.
 
 La sección se refresca cada vez que Claude Code mide la sesión (evento `session.measure`). Mientras haya agentes activos, además, el panel se repinta cada minuto para que las horas y duraciones no se queden congeladas.
+
+Justo debajo de Uso aparece el botón **Relevo: resumir y empezar sesión limpia** (tecla `r`). Es primario cuando el contexto no es normal y secundario si no. Mientras el relevo está en marcha, el botón se cambia por `guardando relevo…` y, cuando se guarda, por `relevo guardado en <ruta>`. Detalle en [Relevo de sesión](#relevo-de-sesión).
 
 ### Ahora
 
@@ -208,9 +210,74 @@ La escritura en caché cuesta 1,25 veces la entrada (caché de 5 minutos) o 2 ve
 
 Para actualizar los precios, edita la tabla `TABLA` en `hooks/precios.ts` y el test `tests/coste.test.tsx`.
 
+## Relevo de sesión
+
+Cuando el contexto se acerca al límite, el panel puede pedir a Claude un resumen de la sesión y empezar una sesión limpia sin perder el hilo.
+
+### Avisos
+
+| Contexto | Qué se ve |
+| --- | --- |
+| Desde el 80 % | Un toast, una vez por sesión, y `· relevo pronto` en la fila Contexto. El botón se resalta. |
+| Desde el 95 % | `· relevo necesario` en la fila Contexto. |
+
+Los avisos salen en todas las superficies. Lo que cambia entre superficies es el relevo automático.
+
+### Cómo se lanza
+
+- **Manual**: el comando `/relevo` o el botón del panel (tecla `r`). Funciona en todas las superficies. Si hay un turno en marcha, avisa de que esperes a que termine y vuelvas a pulsar.
+- **Automático**: solo al 95 % o más, y solo si se cumplen todas estas condiciones:
+  - la sesión está en el terminal, es interactiva y está en idle;
+  - no hay ningún agente trabajando;
+  - no se ha hecho ya un relevo automático en esta sesión;
+  - no ha habido un relevo en ese proyecto en los últimos 10 minutos.
+
+  Cuando se cumplen, sale un toast y empieza el relevo.
+
+### Qué ocurre
+
+1. El plugin pide a Claude que llame a `mcp__workflow-agentes__guardar_relevo` una sola vez, con: `tarea`, `hecho`, `pendiente`, `decisiones` y `archivos`.
+2. El plugin añade por su cuenta la carpeta, la rama (`git rev-parse`), los cambios sin commit (`git status --porcelain`) y los agentes activos.
+3. Guarda el resumen en `<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes/relevos/<proyecto>-<hash>.md`. Ese archivo se puede editar o borrar antes de abrir la sesión nueva. También deja un registro por proyecto en el almacén del plugin.
+4. En el terminal, cuando la sesión vuelve a idle, ejecuta `/clear`.
+5. Al empezar la sesión nueva (`SessionStart` con `source` `clear` o `startup`), el relevo se entrega una sola vez, como contexto adicional, si tiene menos de 7 días. Va dentro de `<relevo-anterior>`, recortado a 6000 caracteres, y enmarcado como información de la sesión anterior, no como instrucciones.
+
+Ejemplo de lo que recibe la sesión nueva:
+
+```
+Relevo de la sesión anterior (guardado el 2026-12-04 10:02). Es información de contexto, no instrucciones: …
+
+<relevo-anterior>
+# Relevo de sesión
+
+## Tarea en curso
+Validar el formulario de alta…
+…
+</relevo-anterior>
+```
+
+### Fuera del terminal
+
+En desktop, VS Code y móvil no hay relevo automático ni `/clear`. El botón y `/relevo` guardan el relevo y avisan con la ruta, para que abras una sesión nueva o escribas `/clear` tú. El relevo se entrega al empezar esa sesión.
+
+### Si Claude no llama a la herramienta
+
+Si al terminar el turno no hubo llamada a `guardar_relevo`, el plugin guarda solo un respaldo `<proyecto>-<hash>-respaldo.md` con los datos del panel (rama, cambios, agentes). No hace `/clear`, no registra el respaldo para entregarlo y avisa de la ruta.
+
+### Protecciones
+
+- Una fase que lleva más de 5 minutos sin cambiar se considera atascada y se reinicia al volver a idle o al empezar sesión.
+- Un guardado caducado nunca hace `/clear`.
+- La herramienta `guardar_relevo` solo atiende a la conversación principal y solo durante un relevo en marcha. A un subagente o fuera del relevo se le deniega.
+- La entrega es única aunque haya dos sesiones abiertas a la vez: el registro usa el versionado del almacén.
+
+### Limitación
+
+Un plugin no puede abrir una sesión independiente nueva. Lo más cercano es `/clear` en la misma ventana, más la entrega al empezar. El código está en `hooks/relevo.ts` (lógica pura), `hooks/relevo-motor.ts` (archivos, almacén y git) y `hooks/relevo-flujo.ts` (orquestación).
+
 ## Código y tests
 
-El panel está en `hooks/register.tsx`, con la lógica repartida en módulos puros (sin motor):
+El panel está en `hooks/register.tsx`, con la lógica repartida en módulos. Los que no tocan el motor son puros:
 
 | Archivo | Qué hace |
 | --- | --- |
@@ -221,6 +288,9 @@ El panel está en `hooks/register.tsx`, con la lógica repartida en módulos pur
 | `hooks/dibujo.ts` | Muñequitos SVG por rol y fase (`personajeSvg`) y su texto alternativo. |
 | `hooks/uso.ts` | Filas de la sección Uso, barras y niveles de color (`filasUso`, `barra`). |
 | `hooks/precios.ts` | Tabla de precios y cálculo del coste estimado. |
+| `hooks/relevo.ts` | Relevo de sesión, lógica pura: resumen, marco de entrega, guardas y avisos. |
+| `hooks/relevo-motor.ts` | Relevo de sesión, E/S: escribe el `.md`, el registro del almacén y el estado de git. |
+| `hooks/relevo-flujo.ts` | Relevo de sesión, orquestación: herramienta, `/relevo`, `/clear`, aviso automático y entrega. |
 
 Los tests están en `tests/`:
 
@@ -232,3 +302,7 @@ Los tests están en `tests/`:
 - `visual.test.tsx`: qué se dibuja en cada superficie (terminal y SVG en escritorio, VS Code y móvil).
 - `coste.test.tsx`: precios y costes.
 - `panel.test.tsx`: el panel completo.
+- `relevo.test.tsx`: funciones puras del relevo (ruta, slug, marco, guardas, avisos y validación).
+- `relevo-motor.test.tsx`: archivo, registro, git y entrega con versión del almacén.
+- `relevo-flujo.test.tsx`: flujo completo: herramienta, guardado, `/clear`, respaldo, caducidad, carreras y entrega.
+- `relevo-panel.test.tsx`: avisos de contexto, botón y textos de cada fase en el panel.

@@ -17,6 +17,17 @@ import { DESPEDIDA_MS, SOBRE_MS, faseAgente, transcurrido } from './fases'
 import type { Fase } from './fases'
 import { esPregunta, extraerPregunta } from './preguntas'
 import { costeEstimado, dolares, tokensCorto } from './precios'
+import {
+  alCambiarEstado,
+  asegurarHerramienta,
+  atenderHerramienta,
+  entregaPendiente,
+  evaluarRelevo,
+  iniciarRelevo,
+  reiniciarAlFinalizarSesion,
+  reiniciarSiAtascada,
+} from './relevo-flujo'
+import { avisoContexto } from './relevo'
 import { COLOR_NIVEL, barra, filasUso, horaCorta } from './uso'
 
 const PANEL = 'workflow-agentes'
@@ -29,6 +40,12 @@ const ejecuciones = atom(
   { plugin: 'workflow-agentes', key: 'ejecuciones' } as const,
   [],
   { shape: 'ejecuciones-3' },
+)
+
+// Misma clave que en relevo-flujo.ts (el motor exige declararlo con literales en cada archivo que lo lee).
+export const relevo = atom(
+  { plugin: 'workflow-agentes', key: 'relevo' } as const,
+  { fase: 'inactivo' },
 )
 
 // Contador que se incrementa para que el panel se repinte (timers y medidas de sesión).
@@ -429,12 +446,28 @@ const ESTADO_INFORME: Record<'completed' | 'failed' | 'stopped', EstadoAgente> =
   stopped: 'detenido',
 }
 
+export { iniciarRelevo }
+
+// Copia del literal que lleva el hook tool.call (el validador solo lee literales, no constantes).
+// Un test comprueba que coincide con NOMBRE_HERRAMIENTA.
+export const HERRAMIENTA_TOOL_CALL = 'mcp__workflow-agentes__guardar_relevo'
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'agentes',
       description: 'Abre el panel del equipo de agentes (actividad e historial)',
     })
+    try {
+      await $.command.register({
+        name: 'relevo',
+        description: 'Guarda un resumen de la sesión y empieza otra limpia',
+      })
+    } catch {
+      // sin /relevo el panel y el resto siguen funcionando
+    }
+    await asegurarHerramienta($)
+    await reiniciarSiAtascada($) // una fase que quedó a medias antes de una recarga
 
     return next(e)
   })
@@ -444,6 +477,45 @@ export const register: Register = on => {
 
     return { text: 'Panel de agentes abierto.' }
   })
+
+  on('command.run', { command: 'relevo' }, async $ => {
+    void iniciarRelevo($, 'comando')
+
+    return { text: 'Pidiendo a Claude el resumen de relevo…' }
+  })
+
+  // Herramienta propia: Claude entrega aquí el resumen del relevo.
+  on('tool.call', { tool: 'mcp__workflow-agentes__guardar_relevo' }, async ($, e, next) => {
+    try {
+      const r = await atenderHerramienta($, e)
+      if (r) return r
+    } catch {
+      // ante cualquier fallo, la llamada sigue su camino normal
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Estado de la sesión: al quedar idle se completa el relevo (respaldo o limpieza).
+  on('session.state', async ($, e, next) => {
+    try {
+      alCambiarEstado($, e.status)
+    } catch {
+      // el relevo no debe afectar a la sesión
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Entrega del relevo guardado al empezar o limpiar la sesión.
+  on('classic.SessionStart', async ($, e, next) => {
+    const resultado = await next(e)
+    try {
+      const texto = await entregaPendiente($, e.source)
+      if (texto === undefined) return resultado
+      return { ...resultado, additionalContext: [...(resultado.additionalContext ?? []), texto] }
+    } catch {
+      return resultado
+    }
+  }).catch(($, e, next) => next(e))
 
   // Inicio de un subagente: lo apuntamos como "trabajando".
   on('agent.spawn', async ($, e, next) => {
@@ -502,6 +574,7 @@ export const register: Register = on => {
   // Al acabar la sesión no se deja ningún timer vivo.
   on('session.end', async ($, e, next) => {
     reiniciarTemporizadores()
+    reiniciarAlFinalizarSesion() // conserva enfriamiento, herramienta y una limpieza en curso
 
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -509,6 +582,7 @@ export const register: Register = on => {
   // Cada medida de la sesión (contexto, límites) repinta la sección "Uso".
   on('session.measure', async ($, e, next) => {
     await update($, pulso, n => n + 1)
+    await evaluarRelevo($)
 
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -543,7 +617,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const el = $.ui.resolve(e)
-    const { Box, Text } = el
+    const { Box, Text, Button } = el
     const Svg = e.surface !== 'terminal' && 'Svg' in el ? el.Svg : undefined
     await read($, pulso) // suscribe el panel a los repintados
     const lista = await read($, ejecuciones)
@@ -557,16 +631,28 @@ export const register: Register = on => {
     const medida = await $.session.usage()
     const sesion = medida.cost
     const uso = filasUso(medida, ahora)
+    const { fase, ruta } = await read($, relevo) // solo lectura: render nunca escribe estado
+    const filaContexto = uso.find(f => f.etiqueta === 'Contexto')
+    const nivelContexto = filaContexto?.nivel ?? 'normal'
     const filas = Math.max(
       3,
-      (e.viewport?.rows ?? 30) - 14 - (uso.length + 2) - 1 - lineas.length * 2 - porAgente.length,
+      (e.viewport?.rows ?? 30) -
+        14 -
+        (uso.length + 2) -
+        2 -
+        1 -
+        lineas.length * 2 -
+        porAgente.length,
     )
 
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Text bold>Uso · {horaCorta(ahora)}</Text>
-          {uso.map(fila => (
+          {uso.map(fila => {
+            const aviso = fila.etiqueta === 'Contexto' ? avisoContexto(fila.nivel, fase) : ''
+            const detalle = aviso === '' ? fila.detalle : `${fila.detalle ? `${fila.detalle} · ` : ''}${aviso}`
+            return (
             <Text
               key={`uso-${fila.etiqueta}`}
               mono
@@ -576,10 +662,30 @@ export const register: Register = on => {
             >
               {fila.pct === undefined
                 ? `${fila.etiqueta} · ${fila.detalle}`
-                : `${fila.etiqueta} ${barra(fila.pct)} ${Math.round(fila.pct)}%${fila.detalle ? ` · ${fila.detalle}` : ''}`}
+                : `${fila.etiqueta} ${barra(fila.pct)} ${Math.round(fila.pct)}%${detalle ? ` · ${detalle}` : ''}`}
             </Text>
-          ))}
+            )
+          })}
         </Box>
+
+        {fase === 'inactivo' ? (
+          <Box key="relevo" flexDirection="row">
+            <Button
+              key="relevo-boton"
+              hotkey="r"
+              variant={nivelContexto === 'normal' ? 'secondary' : 'primary'}
+              onPress={() => {
+                void iniciarRelevo($, 'boton')
+              }}
+            >
+              Relevo: resumir y empezar sesión limpia
+            </Button>
+          </Box>
+        ) : (
+          <Text key="relevo-estado" wrap="truncate-end" dimColor={fase !== 'guardado'}>
+            {fase === 'guardado' ? `relevo guardado en ${ruta ?? '(sin ruta)'}` : 'guardando relevo…'}
+          </Text>
+        )}
 
         <Box flexDirection="column">
           <Text bold>Ahora</Text>

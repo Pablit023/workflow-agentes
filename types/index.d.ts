@@ -39,12 +39,25 @@ export type TokensAgente = {
   escrituraCache: number
 }
 
+/** Fase del relevo de sesión. */
+export type FaseRelevo = 'inactivo' | 'pidiendo' | 'guardado' | 'limpiando'
+
 declare module 'claude-code' {
   interface PluginState {
     'workflow-agentes': {
       ejecuciones: Shaped<EjecucionAgente[]>
       /** Contador que fuerza el repintado del panel (timers y medidas de sesión). */
       pulso: number
+      /** Relevo de sesión: fase actual y, si se guardó, cuándo, dónde y si llevaba resumen. */
+      relevo: {
+        fase: FaseRelevo
+        /** Cuándo cambió de fase por última vez (caducidad) o se guardó el relevo. */
+        at?: number
+        ruta?: string
+        completo?: boolean
+        /** Token de la petición en curso: solo ella puede pasar a 'guardado'. */
+        peticionAt?: number
+      }
     }
   }
 }
