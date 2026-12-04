@@ -60,9 +60,15 @@ El detalle del enrutado y del escalado está en [docs/enrutado-de-fallos.md](doc
 
 ## El panel
 
-En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él en forma de árbol.
+El panel tiene cuatro secciones: **Uso** (límites de la suscripción y contexto), **Ahora** (el árbol de agentes), **Historial** y **Tokens y coste**.
+
+En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él en forma de árbol. Cada agente tiene su muñequito con una herramienta propia (megáfono, lupa, portátil, probeta...): se pone a trabajar al llegar, levanta la mano cuando pregunta y lanza un avión de papel al entregar. En terminal se dibuja con texto; en el escritorio, VS Code y el móvil, con SVG animado.
 
 ```
+Uso · 12:41
+5 h ━━━━━━────── 52% · reinicia en 3h 10m
+Contexto ━━━━━─────── 41% · 82,0k/200k
+
 Ahora
 ★ Director · opus · desde 12:40:58 · ↑61,0k ↓5,4k · ~$0,32
 │ Implementar validación del formulario
@@ -91,6 +97,10 @@ Los costes son **estimaciones** con los precios públicos de la API; si usas un 
 - [Panel de agentes](docs/panel.md)
 - [Desarrollo en local](docs/desarrollo.md)
 - [Cómo contribuir](CONTRIBUTING.md)
+
+## Créditos
+
+Inspirado en Dalibex/agent-team-kit (MIT); los personajes, dibujos y código son propios.
 
 ## Licencia
 
