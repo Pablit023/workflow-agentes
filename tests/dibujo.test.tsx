@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   COLOR_SVG,
   GRIS_SVG,
+  ROJO,
   VIOLETA,
   altPersonaje,
   circulo,
@@ -14,7 +15,7 @@ import {
 } from '../hooks/dibujo'
 
 const ROLES = [...Object.keys(COLOR_SVG), 'desconocido']
-const FASES = ['reposo', 'llegando', 'trabajando', 'preguntando', 'entregando'] as const
+const FASES = ['reposo', 'llegando', 'trabajando', 'preguntando', 'entregando', 'fallando'] as const
 const COLOR = '#123ABC'
 
 const svg = (rol: string, fase: (typeof FASES)[number], extra: Record<string, unknown> = {}) =>
@@ -63,7 +64,7 @@ for (const rol of ROLES) {
         expect(s).toContain('@keyframes')
         expect(s).toContain('prefers-reduced-motion')
         // Solo las animaciones de una vez llevan delay; las infinitas no.
-        if (fase === 'llegando' || fase === 'entregando') expect(s).toContain('animation-delay:-1.2s')
+        if (fase === 'llegando' || fase === 'entregando' || fase === 'fallando') expect(s).toContain('animation-delay:-1.2s')
         else expect(s).not.toContain('animation-delay')
       }
     })
@@ -80,6 +81,7 @@ test('transcurridoMs 0 o inválido da delay cero en las animaciones de una vez',
   for (const t of [0, -500, NaN]) {
     expect(svg('tester', 'entregando', { transcurridoMs: t })).toContain('animation-delay:-0.0s')
     expect(svg('tester', 'llegando', { transcurridoMs: t })).toContain('animation-delay:-0.0s')
+    expect(svg('tester', 'fallando', { transcurridoMs: t })).toContain('animation-delay:-0.0s')
   }
 })
 
@@ -90,6 +92,7 @@ test('las fases en bucle dan el mismo source con distinto transcurridoMs', () =>
   expect(svg('tester', 'entregando', { transcurridoMs: 0 })).not.toBe(
     svg('tester', 'entregando', { transcurridoMs: 900 }),
   )
+  expect(svg('tester', 'fallando', { transcurridoMs: 0 })).not.toBe(svg('tester', 'fallando', { transcurridoMs: 900 }))
 })
 
 test('preguntando contiene violeta y ?', () => {
@@ -112,6 +115,17 @@ test('entregando contiene check verde y avión', () => {
   expect(s).toContain('M9.5 14.5L12.8 18L19 10.5') // check
   expect(s).toMatch(/<g class="pj-[a-z0-9]+-entregando-\d+-a" opacity="0">/)
   expect(s).toContain('M44 22L58 16L50 28L48 24Z') // avión
+})
+
+test('fallando contiene la ✗ roja', () => {
+  const s = svg('programador', 'fallando')
+  expect(s).toContain(ROJO)
+  expect(s).toContain('M10 10L18 18')
+  expect(s).toContain('-sacude')
+  expect(s).toContain(COLOR)
+  const insignia = s.match(/<g class="pj-[a-z0-9]+-fallando-\d+-x"[^>]*>/)
+  expect(insignia).toBeTruthy()
+  expect(insignia![0]).not.toContain('opacity="0"')
 })
 
 test('titulo se escapa en <title>', () => {
@@ -147,4 +161,6 @@ test('altPersonaje', () => {
   expect(altPersonaje('X', 'entregando')).toBe('X entregó su informe')
   expect(altPersonaje('X', 'llegando', 't')).toBe('X recibe una tarea: t')
   expect(altPersonaje('X', 'llegando')).toBe('X recibe una tarea')
+  expect(altPersonaje('X', 'fallando', undefined, 'fallido')).toContain('falló')
+  expect(altPersonaje('X', 'fallando', undefined, 'detenido')).toContain('se detuvo')
 })

@@ -1,5 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type {
+  AgentInfo,
+  AgentStatus,
   BoxProps,
   ElementConstructor,
   Register,
@@ -13,7 +15,7 @@ import type {
 import type { EjecucionAgente, EstadoAgente } from '../types'
 import { figuraTexto, rolDe } from './caras'
 import { COLOR_SVG, GRIS_SVG, VIOLETA, altPersonaje, personajeSvg } from './dibujo'
-import { DESPEDIDA_MS, SOBRE_MS, faseAgente, transcurrido } from './fases'
+import { DESPEDIDA_MS, SOBRE_MS, cerrarFantasmas, faseAgente, transcurrido } from './fases'
 import type { Fase } from './fases'
 import { esPregunta, extraerPregunta } from './preguntas'
 import { costeEstimado, dolares, tokensCorto } from './precios'
@@ -34,8 +36,9 @@ const PANEL = 'workflow-agentes'
 const PREFIJO = 'workflow-agentes:'
 const MAX_HISTORIAL = 200
 
-// Cambia la etiqueta si cambian los campos de EjecucionAgente: así se descarta
-// lo que guardó una versión anterior, que sobrevive a una recarga.
+// Cambia la etiqueta si cambian los campos de EjecucionAgente de forma incompatible: así se
+// descarta lo que guardó una versión anterior, que sobrevive a una recarga. Sigue en
+// 'ejecuciones-3' porque ultimaActividad y sinInforme son opcionales y compatibles.
 const ejecuciones = atom(
   { plugin: 'workflow-agentes', key: 'ejecuciones' } as const,
   [],
@@ -53,6 +56,7 @@ const pulso = atom({ plugin: 'workflow-agentes', key: 'pulso' } as const, 0)
 
 type Dolar = StateDollar & {
   clock: { now: () => Promise<number>; after: TimerCall; every: TimerCall }
+  agent: { list: () => Promise<AgentInfo[]> }
 }
 
 // Timers del módulo: los que esperan a una animación y el reloj de los minutos.
@@ -85,6 +89,57 @@ async function hayActividad($: Dolar): Promise<boolean> {
   return lista.some(una => faseAgente(una, ahora, lista) !== undefined)
 }
 
+/** Estado de cada agente según el motor, o undefined si la lista no está disponible. */
+async function estadosMotor($: Dolar): Promise<Map<string, AgentStatus> | undefined> {
+  try {
+    const l = await $.agent.list()
+    if (!Array.isArray(l)) return undefined
+    return new Map(l.map(a => [a.id, a.status] as [string, AgentStatus]))
+  } catch {
+    return undefined
+  }
+}
+
+/** Última marca (reloj del motor) por agente, para descartar sin leer el almacén dentro del minuto. */
+const ultimaMarca = new Map<string, number>()
+
+/** Anota la señal de vida de un agente 'trabajando' (como mucho una vez por minuto). Nunca lanza. */
+async function marcarActividad($: Dolar, id: string): Promise<void> {
+  try {
+    const ahora = await $.clock.now()
+    // Descarte barato: dentro del minuto no se lee ni se escribe el almacén.
+    const previa = ultimaMarca.get(id)
+    if (previa !== undefined && ahora - previa >= 0 && ahora - previa < 60_000) return
+    const lista = await read($, ejecuciones)
+    const una = lista.find(u => u.id === id && u.estado === 'trabajando')
+    if (!una || ahora - (una.ultimaActividad ?? -Infinity) < 60_000) return
+    ultimaMarca.set(id, ahora)
+    await update($, ejecuciones, l =>
+      l.map(u => (u.id === id && u.estado === 'trabajando' ? { ...u, ultimaActividad: ahora } : u)),
+    )
+  } catch {
+    // sin la marca el agente solo pierde una señal
+  }
+}
+
+/**
+ * Cierra como "sin informe" los agentes que siguen 'trabajando' pero sin señales
+ * (o todos, con `todos`). Nunca lanza: un fallo aquí no debe romper un hook.
+ */
+async function barrerFantasmas($: Dolar, todos = false): Promise<void> {
+  try {
+    const lista = await read($, ejecuciones)
+    if (!lista.some(una => una.estado === 'trabajando')) return
+    const ahora = await $.clock.now()
+    const estados = todos ? undefined : await estadosMotor($)
+    if (cerrarFantasmas(lista, ahora, todos, estados) === undefined) return
+    await update($, ejecuciones, l => cerrarFantasmas(l, ahora, todos, estados) ?? l)
+    pulsar($)
+  } catch {
+    // sin barrido el panel sigue funcionando
+  }
+}
+
 function pararReloj(): void {
   const t = reloj
   reloj = undefined
@@ -107,7 +162,8 @@ function armarReloj($: Dolar, hay: boolean): void {
     reloj = $.clock.every(60_000, () => {
       pulsar($)
       const generacion = generacionReloj
-      hayActividad($)
+      barrerFantasmas($)
+        .then(() => hayActividad($))
         .then(hay => {
           if (!hay && generacion === generacionReloj) pararReloj()
         })
@@ -128,6 +184,7 @@ export function reiniciarTemporizadores(): void {
     }
   }
   pendientes.clear()
+  ultimaMarca.clear()
   pararReloj()
 }
 
@@ -297,7 +354,8 @@ export function construirArbol(lista: readonly EjecucionAgente[], ahora?: number
             una.estado === 'trabajando' ||
             (!esDirector(una.tipo) &&
               (faseAgente(una, ahora, lista) === 'entregando' ||
-                faseAgente(una, ahora, lista) === 'preguntando')),
+                faseAgente(una, ahora, lista) === 'preguntando' ||
+                faseAgente(una, ahora, lista) === 'fallando')),
         )
   const otros = visibles
     .filter(una => !esDirector(una.tipo))
@@ -313,7 +371,7 @@ export function construirArbol(lista: readonly EjecucionAgente[], ahora?: number
         if (!esDirector(una.tipo)) continue
         const f = faseAgente(una, ahora, lista)
         if (
-          (f === 'entregando' || f === 'preguntando') &&
+          (f === 'entregando' || f === 'preguntando' || f === 'fallando') &&
           (!directorReciente || (una.fin ?? una.inicio) >= (directorReciente.fin ?? directorReciente.inicio))
         ) {
           directorReciente = una
@@ -407,6 +465,7 @@ function figuraNodo(
   tarea: string | undefined,
   transcurridoMs: number,
   colorSvg?: string,
+  estado?: EstadoAgente,
 ) {
   if (Svg) {
     return (
@@ -420,7 +479,7 @@ function figuraNodo(
           tamano: 32,
           titulo: tarea || nombre,
         })}
-        alt={altPersonaje(nombre, fase, tarea || undefined)}
+        alt={altPersonaje(nombre, fase, tarea || undefined, estado)}
         width={32}
         height={32}
         isInteractive
@@ -430,10 +489,10 @@ function figuraNodo(
   const [a, b] = figuraTexto(rol, fase)
   return (
     <Box key={`${clave}-figura`} flexDirection="column">
-      <Text mono color={fase === 'preguntando' ? VIOLETA : color}>
+      <Text mono color={fase === 'preguntando' ? VIOLETA : fase === 'fallando' ? 'error' : color}>
         {a}
       </Text>
-      <Text mono color={fase === 'preguntando' ? VIOLETA : color}>
+      <Text mono color={fase === 'preguntando' ? VIOLETA : fase === 'fallando' ? 'error' : color}>
         {b}
       </Text>
     </Box>
@@ -468,6 +527,13 @@ export const register: Register = on => {
     }
     await asegurarHerramienta($)
     await reiniciarSiAtascada($) // una fase que quedó a medias antes de una recarga
+    try {
+      // Solo los inactivos: session.start salta también en recargas con agentes vivos.
+      await barrerFantasmas($)
+      armarReloj($, await hayActividad($))
+    } catch {
+      // el reloj se rearmará con el siguiente evento
+    }
 
     return next(e)
   })
@@ -508,6 +574,13 @@ export const register: Register = on => {
   // Entrega del relevo guardado al empezar o limpiar la sesión.
   on('classic.SessionStart', async ($, e, next) => {
     const resultado = await next(e)
+    if (['startup', 'resume', 'clear', 'fork'].includes(e.source)) {
+      try {
+        await barrerFantasmas($, true) // sesión nueva: lo que siguiera 'trabajando' ya no existe
+      } catch {
+        // no afecta a la entrega del relevo
+      }
+    }
     try {
       const texto = await entregaPendiente($, e.source)
       if (texto === undefined) return resultado
@@ -521,6 +594,7 @@ export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const lanzado = await next(e)
     if (lanzado.agentId) {
+      await barrerFantasmas($)
       const inicio = await $.clock.now()
       const ejecucion: EjecucionAgente = {
         id: lanzado.agentId,
@@ -530,6 +604,7 @@ export const register: Register = on => {
         modelo: lanzado.model,
         estado: 'trabajando',
         padre: e.parentAgentId,
+        ...(e.workflow ? { workflow: true as const } : {}),
         inicio,
         tokens: { entrada: 0, salida: 0, lecturaCache: 0, escrituraCache: 0 },
         costeUsd: 0,
@@ -560,7 +635,13 @@ export const register: Register = on => {
     await update($, ejecuciones, lista =>
       lista.map(una =>
         una.id === e.agentId
-          ? { ...una, estado, fin: una.fin ?? fin, ...(pregunta !== undefined ? { pregunta } : {}) }
+          ? una.sinInforme
+            ? (() => {
+                // informe tardío de un agente que se dio por perdido: vale el fin real
+                const { sinInforme: _, ...resto } = una
+                return { ...resto, estado, fin, ...(pregunta !== undefined ? { pregunta } : {}) }
+              })()
+            : { ...una, estado, fin: una.fin ?? fin, ...(pregunta !== undefined ? { pregunta } : {}) }
           : una,
       ),
     )
@@ -575,8 +656,20 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     reiniciarTemporizadores()
     reiniciarAlFinalizarSesion() // conserva enfriamiento, herramienta y una limpieza en curso
+    const r = await next(e)
+    // 'unload': solo se desactiva el plugin y los agentes siguen vivos, no se barre.
+    if (e.reason !== 'unload') {
+      try {
+        // Con poco presupuesto se omite el barrido: ya se ha pasado el evento.
+        if ((next.budget?.remainingMs ?? Infinity) > 300) {
+          await barrerFantasmas($, true) // al acabar la sesión nadie sigue trabajando
+        }
+      } catch {
+        // no debe impedir el cierre
+      }
+    }
 
-    return next(e)
+    return r
   }).catch(($, e, next) => next(e))
 
   // Cada medida de la sesión (contexto, límites) repinta la sección "Uso".
@@ -587,33 +680,61 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Fin de cada turno de un subagente: sumamos sus tokens y su coste estimado.
+  // Señal de vida de un subagente: cada paso de su bucle (como mucho una marca por minuto).
+  on('turn.step', async function* ($, e, next) {
+    const r = yield* next(e) // la petición al modelo no espera a la marca
+    if (e.agentId) await marcarActividad($ as Dolar, e.agentId)
+    return r
+  })
+
+  // Fin de la ejecución de un subagente (un único turn.complete, al final): sumamos sus tokens y
+  // su coste estimado. Un agente de Workflow no envía agent.report, así que este es su final.
   on('turn.complete', async ($, e, next) => {
     const uso = e.usage
-    if (e.agentId && uso) {
-      const coste = costeEstimado(uso.model, uso)
+    const id = e.agentId
+    if (id) {
+      const previa = (await read($, ejecuciones)).find(una => una.id === id)
+      if (!previa) return next(e)
+      let ahora: number | undefined
+      try {
+        ahora = await $.clock.now()
+      } catch {
+        // sin reloj no se marca actividad
+      }
+      const cierraWorkflow = ahora !== undefined && !!previa.workflow && previa.estado === 'trabajando'
+      const estadoFinal: EstadoAgente =
+        e.isAborted || e.reason === 'aborted' ? 'detenido' : e.reason === 'answer' ? 'completado' : 'fallido'
+      const coste = uso ? costeEstimado(uso.model, uso) : undefined
       await update($, ejecuciones, lista =>
-        lista.map(una =>
-          una.id === e.agentId
-            ? {
-                ...una,
-                tokens: {
-                  entrada: una.tokens.entrada + uso.input_tokens,
-                  salida: una.tokens.salida + uso.output_tokens,
-                  lecturaCache: una.tokens.lecturaCache + uso.cache_read_input_tokens,
-                  escrituraCache:
-                    una.tokens.escrituraCache + uso.cache_creation_input_tokens,
-                },
-                costeUsd: una.costeUsd + (coste?.usd ?? 0),
-                precioAproximado: una.precioAproximado || !coste?.exacto,
-              }
-            : una,
-        ),
+        lista.map(una => {
+          if (una.id !== id) return una
+          let base: EjecucionAgente = una
+          if (ahora !== undefined && una.estado === 'trabajando') {
+            base = { ...una, ultimaActividad: ahora }
+            if (una.workflow) base = { ...base, estado: estadoFinal, fin: ahora }
+          }
+          if (!uso) return base
+          return {
+            ...base,
+            tokens: {
+              entrada: una.tokens.entrada + uso.input_tokens,
+              salida: una.tokens.salida + uso.output_tokens,
+              lecturaCache: una.tokens.lecturaCache + uso.cache_read_input_tokens,
+              escrituraCache: una.tokens.escrituraCache + uso.cache_creation_input_tokens,
+            },
+            costeUsd: una.costeUsd + (coste?.usd ?? 0),
+            precioAproximado: una.precioAproximado || !coste?.exacto,
+          }
+        }),
       )
+      if (cierraWorkflow) {
+        repintarEn($, DESPEDIDA_MS)
+        armarReloj($, await hayActividad($))
+      }
     }
 
     return next(e)
-  })
+  }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const el = $.ui.resolve(e)
@@ -706,26 +827,39 @@ export const register: Register = on => {
                 ? transcurrido((director ?? arbol.directorReciente)!, arbol.directorFase, ahora)
                 : 0,
               director || arbol.directorFase !== 'reposo' ? COLOR_SVG.director : GRIS_SVG,
+              (director ?? arbol.directorReciente)?.estado,
             )}
             <Box flexDirection="column">
               <Text mono wrap="truncate-end">
                 <Text
                   key="raiz-nombre"
                   bold
-                  color={director || arbol.directorReciente ? ESTILOS.director!.color : GRIS}
+                  color={
+                    !director && arbol.directorFase === 'fallando'
+                      ? 'error'
+                      : director || arbol.directorReciente
+                        ? ESTILOS.director!.color
+                        : GRIS
+                  }
                 >
                   {ESTILOS.director!.icono} Director
                   {arbol.directoresActivos > 1 ? ` ×${arbol.directoresActivos}` : ''}
                 </Text>
-                <Text dimColor>
-                  {director
-                    ? ` · ${modeloCorto(director.modelo)} · desde ${hora(director.inicio)} · ${consumo(director)}`
-                    : arbol.directorReciente && arbol.directorFase === 'entregando'
-                      ? ` · entregó ✓ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`
-                      : arbol.directorReciente
-                        ? ''
-                        : ' · en espera'}
-                </Text>
+                {!director && arbol.directorReciente && arbol.directorFase === 'fallando' ? (
+                  <Text color="error">
+                    {` · ${arbol.directorReciente.estado === 'detenido' ? 'se detuvo' : 'falló'} ✗ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`}
+                  </Text>
+                ) : (
+                  <Text dimColor>
+                    {director
+                      ? ` · ${modeloCorto(director.modelo)} · desde ${hora(director.inicio)} · ${consumo(director)}`
+                      : arbol.directorReciente && arbol.directorFase === 'entregando'
+                        ? ` · entregó ✓ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`
+                        : arbol.directorReciente
+                          ? ''
+                          : ' · en espera'}
+                  </Text>
+                )}
                 {!director && arbol.directorReciente && arbol.directorFase === 'preguntando' && (
                   <Text color={VIOLETA}>{` · pregunta: ${arbol.directorReciente.pregunta ?? ''}`}</Text>
                 )}
@@ -739,6 +873,7 @@ export const register: Register = on => {
             const estilo = estiloAgente(una.tipo)
             const entrega = fase === 'entregando'
             const pregunta = fase === 'preguntando'
+            const falla = fase === 'fallando'
             return (
               <Box key={`nodo-${una.id}`} flexDirection="row" gap={1}>
                 <Box flexDirection="column">
@@ -754,15 +889,17 @@ export const register: Register = on => {
                   nombreAgente(una.tipo),
                   una.descripcion || una.encargo,
                   transcurrido(una, fase, ahora),
+                  undefined,
+                  una.estado,
                 )}
                 <Box flexDirection="column">
                   <Text mono wrap="truncate-end">
                     <Text
                       key={`nodo-${una.id}-nombre`}
                       bold
-                      color={pregunta ? VIOLETA : estilo.color}
+                      color={pregunta ? VIOLETA : falla ? 'error' : estilo.color}
                     >
-                      {entrega ? '→' : pregunta ? '?' : estilo.icono} {nombreAgente(una.tipo)}
+                      {entrega ? '→' : pregunta ? '?' : falla ? '✗' : estilo.icono} {nombreAgente(una.tipo)}
                     </Text>
                     {entrega ? (
                       <Text dimColor>
@@ -770,6 +907,10 @@ export const register: Register = on => {
                       </Text>
                     ) : pregunta ? (
                       <Text color={VIOLETA}>{` · pregunta: ${una.pregunta ?? ''}`}</Text>
+                    ) : falla ? (
+                      <Text color="error">
+                        {` · ${una.estado === 'detenido' ? 'se detuvo' : 'falló'} · ${duracion((una.fin ?? una.inicio) - una.inicio)}`}
+                      </Text>
                     ) : (
                       <Text dimColor>
                         {` · ${modeloCorto(una.modelo)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
@@ -799,6 +940,7 @@ export const register: Register = on => {
                   {' '}
                   · {una.descripcion || una.encargo} ·{' '}
                   {duracion((una.fin ?? una.inicio) - una.inicio)} · {consumo(una)}
+                  {una.sinInforme ? ' · sin informe' : ''}
                 </Text>
               </Text>
             ))}

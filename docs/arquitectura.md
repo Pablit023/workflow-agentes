@@ -60,26 +60,28 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 
 | Evento | Para qué |
 | --- | --- |
-| `agent.spawn` | Inicio de un subagente: lo apunta como "trabajando" y programa el paso de "llegando" a "trabajando". |
-| `turn.complete` (con `agentId`) | Fin de cada turno del subagente: suma sus tokens y su coste. |
-| `agent.report` | Fin del subagente: completado (o pregunta), fallido o detenido. Programa la despedida de "entregando". |
+| `agent.spawn` | Inicio de un subagente: lo apunta como "trabajando" (con `workflow` si viene de un Workflow), barre fantasmas y programa el paso de "llegando" a "trabajando". |
+| `turn.complete` (con `agentId`) | Fin de la ejecución del subagente (uno por ejecución del bucle; un teammate o un agente reanudado tiene varios y se suman): suma tokens y coste y marca `ultimaActividad`. Si es un `agent()` de Workflow, que no tiene `agent.report`, lo cierra ahí mismo según `reason` (completado, fallido o detenido). Nunca revive a un agente cerrado. |
+| `turn.step` (con `agentId`) | Cada paso del bucle del subagente: marca `ultimaActividad`, como mucho una vez por minuto y agente. Es una señal de vida de respaldo. |
+| `agent.report` | Fin del subagente: completado (o pregunta), fallido o detenido. Programa la despedida (`entregando` o `fallando`). Un informe tardío de un agente cerrado sin informe manda sobre ese cierre. |
 | `session.measure` | Nueva medida de la sesión (contexto, límites): repinta la sección Uso y evalúa el aviso y el relevo automático del contexto. |
 | `session.state` | Cambio de estado de la sesión. Al quedar idle completa el relevo en curso (respaldo o `/clear`). |
-| `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. |
+| `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. Barre los agentes inactivos (los que el motor ya no ve o terminó, y los que llevan 30 min sin señal) y rearma el reloj. No cierra todos los agentes, porque este evento también salta en recargas en caliente con agentes vivos. |
+| `session.end` | Cancela los timers, pasa el evento (`next(e)`) y, después, cierra como detenidos sin informe a los que seguían trabajando, si queda margen (`next.budget`). Con `reason: 'unload'` (plugin desactivado, agentes vivos) no barre. |
 | `tool.call` | Llamadas a `mcp__workflow-agentes__guardar_relevo`. El resto pasa sin tocar. |
-| `classic.SessionStart` | Entrega el relevo guardado al empezar sesión (`clear` o `startup`). |
+| `classic.SessionStart` | Entrega el relevo guardado al empezar sesión (`clear` o `startup`). Con `startup`, `resume`, `clear` o `fork` cierra como sin informe a todos los que seguían trabajando. Solo `compact` no barre. |
 | `ui.render` sobre el `Pane` | Dibuja el panel. |
 | `command.run` | Los comandos `/agentes` y `/relevo`. |
 
 ### Estado
 
-Los datos se guardan en `$.state` con tres átomos:
+Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código), con tres átomos:
 
 - `ejecuciones` (clave `workflow-agentes.ejecuciones`): la lista de subagentes, con su estado, tokens y coste. Su contrato está en `types/index.d.ts`.
 - `pulso` (clave `workflow-agentes.pulso`): un contador que no guarda nada. Se incrementa para obligar al panel a repintarse.
 - `relevo` (clave `workflow-agentes.relevo`): la fase del relevo de sesión (`inactivo`, `pidiendo`, `guardado`, `limpiando`), cuándo cambió, la ruta del resumen y el token de la petición en curso.
 
-Si cambian los campos de `EjecucionAgente`, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2.
+Si cambian los campos de `EjecucionAgente` de forma incompatible, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2 ni en la 0.1.4: los campos nuevos `ultimaActividad`, `workflow` y `sinInforme` son opcionales y compatibles. Solo se sube si cambia la forma de forma incompatible.
 
 Los átomos se declaran con literales en cada archivo que los usa (`register.tsx` y `relevo-flujo.ts`), porque el motor lo exige.
 
@@ -94,8 +96,8 @@ El almacén del plugin (`store`) guarda además dos claves por proyecto, con el 
 
 Las fases visuales cambian con el tiempo, no solo con los eventos. Para que el panel cambie sin que llegue otro evento, `register.tsx` usa dos cosas de `$.clock`:
 
-- `$.clock.after(ms, …)`: un temporizador de un solo disparo. `agent.spawn` lo programa a `SOBRE_MS` (1,5 s), para pasar de "llegando" a "trabajando". `agent.report` lo programa a `DESPEDIDA_MS` (2,5 s), para quitar la fase "entregando". El temporizador hace `pulsar`, que incrementa `pulso`. Los temporizadores se guardan en un `Set` del módulo.
-- `$.clock.every(60_000, …)`: un reloj de un minuto. Solo corre mientras haya actividad (algún agente en una fase visible). Se arma al lanzar un agente o al recibir un informe si sigue habiendo actividad. En cada tick repinta y vuelve a comprobar la actividad: si ya no hay ningún agente visible ni pregunta vigente, se cancela solo, y se rearma con el siguiente agente. `session.end` cancela también todos los timers (`reiniciarTemporizadores`). Los timers son del módulo, así que se comparten entre sesiones (limitación conocida). Así las horas y duraciones se actualizan sin gastar un timer cuando no hay nada.
+- `$.clock.after(ms, …)`: un temporizador de un solo disparo. `agent.spawn` lo programa a `SOBRE_MS` (1,5 s), para pasar de "llegando" a "trabajando". `agent.report` lo programa a `DESPEDIDA_MS` (2,5 s), para quitar la fase "entregando" o "fallando". El temporizador hace `pulsar`, que incrementa `pulso`. Los temporizadores se guardan en un `Set` del módulo.
+- `$.clock.every(60_000, …)`: un reloj de un minuto. Solo corre mientras haya actividad (algún agente en una fase visible). Se arma en `session.start`, al lanzar un agente, al recibir un informe y al cerrar un agente de Workflow en su `turn.complete`, siempre que haya actividad. En cada tick repinta, barre los agentes sin señal (ver [Agentes sin informe](#agentes-sin-informe-fantasmas)) y vuelve a comprobar la actividad: si ya no hay ningún agente visible ni pregunta vigente, se cancela solo, y se rearma con el siguiente agente. `session.end` cancela también todos los timers (`reiniciarTemporizadores`). Los timers son del módulo, así que se comparten entre sesiones (limitación conocida). Así las horas y duraciones se actualizan sin gastar un timer cuando no hay nada.
 
 Si `$.clock` falla, `repintarEn` y `armarReloj` lo ignoran: el panel sigue funcionando, solo sin animación ni refresco de minutos.
 
@@ -108,13 +110,34 @@ Los hooks de `agent.spawn` y `agent.report` llevan `.catch(...)`: si el panel fa
 - `trabajando` dentro de `SOBRE_MS` es `llegando`; después, `trabajando`.
 - `completado` dentro de `DESPEDIDA_MS` es `entregando`; después no se muestra.
 - `preguntando` es `preguntando` mientras `preguntaVigente` diga que sí. Esa función mira que el padre siga trabajando, que no haya lanzado un hermano posterior y que no hayan pasado `PREGUNTA_MAX_MS` (30 min).
-- `fallido` y `detenido` no tienen fase: no se muestran.
+- `fallido` y `detenido` son `fallando` durante `DESPEDIDA_MS` (2,5 s) desde su `fin`, en rojo con ✗. Los cerrados sin informe (`sinInforme`) no tienen fase: desaparecen al momento. Después de la despedida, ninguno se muestra.
 
 `hooks/preguntas.ts` decide si un informe es una pregunta (`esPregunta`) y saca su texto (`extraerPregunta`, máximo 160 caracteres). En `agent.report`, solo se mira el texto si el estado es `completed`. Si lo es, el estado pasa a `preguntando` y se guarda el campo `pregunta`.
 
+### Agentes sin informe (fantasmas)
+
+`agent.report` no llega en todos los casos: los `agent()` de Workflow no lo envían, y un subagente puede morir sin informar. Sin ayuda, ese agente se quedaría "trabajando" para siempre. `register.tsx` lo cierra con `barrerFantasmas` y `cerrarFantasmas` (`hooks/fases.ts`), en dos niveles:
+
+- **Fuente principal: `$.agent.list()`** (`estadosMotor`). El estado que da el motor manda:
+  - `running`, `waiting`, `pending` o `idle`: sigue vivo. No se cierra por tiempo.
+  - `completed`, `failed` o `killed`: se cierra con su estado real (`completado`, `fallido` o `detenido`).
+  - No aparece en la lista y no es de Workflow: se cierra como `detenido`.
+  - En los tres casos, solo tras `GRACIA_MS` (2 min) desde su última señal, para no adelantarse a un `agent.report` que aún viene de camino.
+- **Respaldo: `INACTIVIDAD_MAX_MS`, 30 min sin señales.** Vale para los agentes de Workflow (no salen en la lista) y para todos cuando la lista del motor no está disponible.
+- **Agente remoto de Workflow**: no tiene bucle local (sin `turn.step` ni `turn.complete`), así que solo lo cierra la regla de 30 min.
+- **Última señal** (`ultimaSenal`): el máximo entre su inicio, su `ultimaActividad` (`turn.step` o `turn.complete`) y la de sus descendientes que siguen trabajando.
+- **Al cerrar**: `sinInforme: true`, y `fin` igual a la última señal. Si el cierre es al acabar o empezar sesión, `fin` es el momento del cierre. Un completado sin informe no pasa por "entregando", y un fallido o detenido sin informe no pasa por "fallando" (`faseAgente`).
+- **No es reversible**: una señal posterior no lo devuelve a "trabajando". Solo un `agent.report` tardío manda: quita `sinInforme` y pone el estado y el `fin` del informe.
+- **Dónde se barre**:
+  - en el tick del reloj de 60 s, con la fuente del motor;
+  - en `session.start` y en `agent.spawn`, con la misma fuente, sin cerrar a los vivos;
+  - en `session.end` (tras pasar el evento y si queda margen; con `unload` no se barre, porque el plugin se desactiva pero los agentes siguen vivos) y en `classic.SessionStart` con `startup`, `resume`, `clear` o `fork`, todos los que siguen trabajando, porque al acabar o empezar una sesión nadie sigue vivo. Con `compact` no se barre.
+
+En el panel, un cierre sin informe no pasa por `fallando`: sale directamente en el Historial. Su icono es el de su estado real (`■` detenido, o `✓` / `✗` si el motor dijo completado / fallido), seguido de `· sin informe`.
+
 ### El árbol de "Ahora"
 
-La sección "Ahora" dibuja un árbol: el Director en la raíz y, debajo, los subagentes que trabajan o están en "entregando" o "preguntando". Para eso `hooks/register.tsx` exporta:
+La sección "Ahora" dibuja un árbol: el Director en la raíz y, debajo, los subagentes que trabajan o están en "entregando", "preguntando" o "fallando". Para eso `hooks/register.tsx` exporta:
 
 - `construirArbol(lista, ahora)`: función pura. Elige el director activo (el más reciente si hay varios) y, si no hay ninguno, el último que entregó o preguntó. Decide el padre de cada subagente visible y guarda la fase de cada nodo.
 - `lineasArbol(arbol)`: función pura. Aplana el árbol en profundidad y devuelve el prefijo de dibujo (`├─`, `└─`, `│`) de cada fila.
@@ -137,6 +160,9 @@ Los tests de estas funciones están en `tests/`. Las reglas de colgado, las fase
 
 - `EstadoAgente`: `trabajando`, `completado`, `fallido`, `detenido` y `preguntando`.
 - `EjecucionAgente.pregunta`: primera línea útil de la pregunta, si el agente termina preguntando.
+- `EjecucionAgente.ultimaActividad`: instante (ms) de la última señal del agente (`turn.step` o `turn.complete`). Sirve para detectar fantasmas.
+- `EjecucionAgente.workflow`: `true` si lo lanzó `agent()` de Workflow. Esos no tienen `agent.report` ni salen en `$.agent.list()`.
+- `EjecucionAgente.sinInforme`: `true` si el plugin lo cerró sin que llegara `agent.report`.
 - `FaseRelevo`: `inactivo`, `pidiendo`, `guardado` y `limpiando`.
 - `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso` y `relevo`.
 
