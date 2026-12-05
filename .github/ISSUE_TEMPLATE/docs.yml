@@ -1,0 +1,36 @@
+name: Documentación
+description: Algo falta o está mal en la documentación
+labels: ["tipo: docs"]
+body:
+  - type: input
+    id: pagina
+    attributes:
+      label: Página o archivo
+      description: Por ejemplo README.md o docs/panel.md.
+    validations:
+      required: true
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué falta o está mal
+    validations:
+      required: true
+  - type: textarea
+    id: sugerencia
+    attributes:
+      label: Cómo debería quedar
+      description: Si tienes un texto propuesto, pégalo aquí.
+    validations:
+      required: false
+  - type: dropdown
+    id: prioridad
+    attributes:
+      label: Prioridad sugerida
+      description: Es solo orientativa; el mantenedor ajustará la label de prioridad.
+      options:
+        - Alta
+        - Media
+        - Baja
+      default: 1
+    validations:
+      required: true

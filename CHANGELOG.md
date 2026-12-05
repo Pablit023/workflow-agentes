@@ -1,0 +1,70 @@
+# Changelog
+
+Todos los cambios relevantes de este proyecto se documentan en este archivo.
+
+El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
+y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+
+## [0.1.5] - 2026-12-05
+
+### Añadido
+
+- Integración continua (`.github/workflows/ci.yml`): en cada pull request y en cada push a `main` valida el plugin (`claude plugin validate . --strict`) y ejecuta sus tests (`claude plugin test .`) con Claude Code fijado a la 2.1.334 (#28).
+- Workflow de release (`.github/workflows/release.yml`): al subir la versión en `plugin.json` en `main` crea el tag `vX.Y.Z` y la release de GitHub con las notas de esta sección del changelog (#29).
+- Este `CHANGELOG.md` (#29).
+- Icono del plugin (`.claude-plugin/icon.png`, con su fuente `icon.svg`): el Director con su megáfono, referenciado desde `plugin.json` (#26).
+- Formularios de issues (`feature.yml`, `bug.yml`, `docs.yml`) y `config.yml` que desactiva los issues en blanco (#30).
+
+### Cambiado
+
+- La plantilla de pull request pasa a incluir lista de comprobaciones, versión y changelog (#30).
+- Las antiguas plantillas de issue en Markdown (`bug.md`, `feature.md`) se sustituyen por los formularios nuevos (#30).
+
+## [0.1.4] - 2026-12-05
+
+### Corregido
+
+- Panel: ya no aparecen agentes fantasma en el árbol de agentes activos (#23, PR #36).
+- Panel: la despedida de un agente se muestra con ✗ cuando termina con fallo (#23, PR #36).
+- Documentación actualizada con estos arreglos (#23, PR #36).
+
+## [0.1.3] - 2026-12-05
+
+### Cambiado
+
+- El límite de contexto pasa a 400k tokens (#21, PR #22).
+
+## [0.1.2] - 2026-12-04
+
+### Añadido
+
+- Relevo de sesión cuando se acaba el contexto (#19, PR #20).
+
+## [0.1.1] - 2026-12-04
+
+### Añadido
+
+- Árbol invertido de agentes activos en el panel (#15, PR #16). Se fusionó antes de subir la versión y se publicó con 0.1.1.
+- Panel visual: muñequitos animados, mensajes, estado «preguntando» y cabecera de uso (#17, PR #18).
+
+## [0.1.0] - 2026-12-04
+
+### Añadido
+
+- Estructura base del plugin (#1, PR #7).
+- Agentes especialistas (#2, PR #8).
+- Director con enrutado de fallos y escalado (#3, PR #9).
+- Panel del equipo junto al chat (#4, PR #10).
+- Tokens y coste estimado por agente (#5, PR #11).
+- Documentación: README, arquitectura, enrutado, panel y desarrollo (#6, PR #12).
+
+### Corregido
+
+- Nombre real del comando `/workflow-agentes:workflow` (#13, PR #14).
+
+[0.1.5]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.3...v0.1.4
+[0.1.3]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Pablit023/workflow-agentes/releases/tag/v0.1.0

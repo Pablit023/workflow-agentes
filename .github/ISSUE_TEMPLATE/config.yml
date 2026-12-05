@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentación del plugin
+    url: https://github.com/Pablit023/workflow-agentes#readme
+    about: Antes de abrir un issue, mira el README y la carpeta docs/ (arquitectura, enrutado, panel y desarrollo).
+  - name: Guía de contribución
+    url: https://github.com/Pablit023/workflow-agentes/blob/main/CONTRIBUTING.md
+    about: Cómo proponer cambios y enviar pull requests.
