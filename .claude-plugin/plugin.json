@@ -1,6 +1,6 @@
 {
   "name": "workflow-agentes",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Equipo de agentes coordinados por un Director, con panel en vivo de actividad, tokens y coste estimado.",
   "author": {
     "name": "Pablito",
@@ -14,5 +14,6 @@
     "workflow",
     "orchestration"
   ],
+  "icon": "./.claude-plugin/icon.png",
   "types": "./types/index.d.ts"
 }

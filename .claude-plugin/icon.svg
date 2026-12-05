@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#F6F1EA"/>
+  <!-- antena -->
+  <line x1="256" y1="120" x2="256" y2="170" stroke="#2B2F36" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="256" cy="106" r="22" fill="#D97757" stroke="#2B2F36" stroke-width="14"/>
+  <!-- cuerpo en gota redondeada -->
+  <path d="M256 160 C340 160 396 230 396 322 C396 400 340 436 256 436 C172 436 116 400 116 322 C116 230 172 160 256 160 Z" fill="#D97757" stroke="#2B2F36" stroke-width="16" stroke-linejoin="round"/>
+  <!-- ojos -->
+  <circle cx="214" cy="296" r="22" fill="#2B2F36"/>
+  <circle cx="298" cy="296" r="22" fill="#2B2F36"/>
+  <circle cx="221" cy="288" r="7" fill="#fff"/>
+  <circle cx="305" cy="288" r="7" fill="#fff"/>
+  <!-- megáfono -->
+  <g stroke="#2B2F36" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M380 330 L452 290 L452 392 L380 372 Z" fill="#fff"/>
+    <rect x="352" y="326" width="40" height="50" rx="8" fill="#D97757"/>
+    <line x1="470" y1="326" x2="494" y2="318"/>
+    <line x1="470" y1="356" x2="498" y2="356"/>
+    <line x1="470" y1="386" x2="494" y2="394"/>
+  </g>
+</svg>

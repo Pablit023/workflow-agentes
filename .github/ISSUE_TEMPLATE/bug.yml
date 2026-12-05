@@ -1,0 +1,72 @@
+name: Fallo
+description: Algo no funciona como debería
+labels: ["tipo: bug"]
+body:
+  - type: input
+    id: version-plugin
+    attributes:
+      label: Versión del plugin
+      description: La de `.claude-plugin/plugin.json`.
+      placeholder: "0.1.5"
+    validations:
+      required: true
+  - type: input
+    id: version-claude
+    attributes:
+      label: Versión de Claude Code
+      description: Salida de `claude --version`.
+      placeholder: "2.1.334"
+    validations:
+      required: true
+  - type: dropdown
+    id: so
+    attributes:
+      label: Sistema operativo
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Otro
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Qué esperabas
+    validations:
+      required: true
+  - type: textarea
+    id: real
+    attributes:
+      label: Qué pasa en realidad
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs o capturas
+      description: Pega la salida relevante (sin datos privados).
+      render: shell
+    validations:
+      required: false
+  - type: dropdown
+    id: prioridad
+    attributes:
+      label: Prioridad sugerida
+      description: Es solo orientativa; el mantenedor ajustará la label de prioridad.
+      options:
+        - Alta
+        - Media
+        - Baja
+      default: 1
+    validations:
+      required: true

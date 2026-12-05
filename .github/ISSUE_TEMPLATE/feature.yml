@@ -1,0 +1,37 @@
+name: Propuesta de mejora
+description: Sugiere una funcionalidad nueva o un cambio
+labels: ["tipo: feature"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema
+      description: ¿Qué necesidad o dificultad quieres resolver?
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+      description: ¿Cómo imaginas la solución?
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas
+      description: Otras opciones que has considerado.
+    validations:
+      required: false
+  - type: dropdown
+    id: prioridad
+    attributes:
+      label: Prioridad sugerida
+      description: Es solo orientativa; el mantenedor ajustará la label de prioridad.
+      options:
+        - Alta
+        - Media
+        - Baja
+      default: 1
+    validations:
+      required: true

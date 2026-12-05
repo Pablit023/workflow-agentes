@@ -1,5 +1,7 @@
 # workflow-agentes
 
+[![CI](https://github.com/Pablit023/workflow-agentes/actions/workflows/ci.yml/badge.svg)](https://github.com/Pablit023/workflow-agentes/actions/workflows/ci.yml)
+
 Plugin de Claude Code con un equipo de agentes coordinados por un **Director**, más un panel junto al chat que muestra en directo qué agente trabaja, en qué, y cuántos tokens y dinero (estimado) lleva gastados.
 
 ## Instalación
@@ -119,6 +121,7 @@ Un plugin no puede abrir una sesión independiente. Lo más cercano es `/clear` 
 - [Panel de agentes](docs/panel.md)
 - [Desarrollo en local](docs/desarrollo.md)
 - [Cómo contribuir](CONTRIBUTING.md)
+- [Cambios por versión](CHANGELOG.md)
 
 ## Créditos
 
