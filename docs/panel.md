@@ -66,22 +66,23 @@ Cada agente pasa por estas fases:
 | Trabajando | Mientras trabaja | Mueve su herramienta. |
 | Preguntando | El informe hace una pregunta | Mano levantada y un `?` violeta (`#8B5CF6`). El nombre pasa a `? Nombre · pregunta: …`. |
 | Entregando | Durante 2,5 s tras terminar | Un avión de papel y un check. El nombre pasa a `→ Nombre · entregado ✓ · 1m 12s`. |
+| Fallando | Durante 2,5 s tras fallar o detenerse | Figura con ojos en aspa, brazo caído y la herramienta en el suelo, con una sacudida y una insignia roja ✗. El nombre pasa a rojo con ✗, `· falló` o `· se detuvo`, y la duración. |
 
-Un agente fallido o detenido desaparece del árbol al momento y pasa al Historial.
+Un agente fallido o detenido se queda 2,5 s en "fallando" y luego pasa al Historial. Si el plugin lo cerró sin informe (ver [Agentes sin informe](arquitectura.md#agentes-sin-informe-fantasmas)), no pasa por "fallando": desaparece del árbol al momento y solo sale en el Historial.
 
-El Director también tiene fases. En reposo sale en gris. Si acaba de entregar, muestra `· entregó ✓ · 1m 12s` (sin "en espera") y conserva su color; pasada la despedida vuelve a gris y `· en espera`. Si ha hecho una pregunta, muestra en violeta `· pregunta: …`.
+El Director también tiene fases. En reposo sale en gris. Si acaba de entregar, muestra `· entregó ✓ · 1m 12s` (sin "en espera") y conserva su color; pasada la despedida vuelve a gris y `· en espera`. Si ha hecho una pregunta, muestra en violeta `· pregunta: …`. Si acaba de fallar o detenerse, muestra en rojo `· falló ✗ · 1m 12s` (o `· se detuvo ✗ · 1m 12s`) durante la misma despedida.
 
 #### Cómo se dibuja en cada superficie
 
 - **Terminal**: cada nodo son dos líneas de texto de 7 columnas. Estas son las figuras de cada fase (ejemplo con Programador y Director):
 
 ```
-reposo      llegando    trabajando  preguntando entregando
-(-_-)z      (•_•)⊠      (•_•)       [•o•]?      (^‿^)
- ╯▂╰        /█\         /█\≡        \█          /█\→✓
+reposo      llegando    trabajando  preguntando entregando  fallando
+(-_-)z      (•_•)⊠      (•_•)       [•o•]?      (^‿^)       (×_×)✗
+ ╯▂╰        /█\         /█\≡        \█          /█\→✓       _█_≡
 ```
 
-  Las figuras están en `hooks/caras.ts`. Los iconos son de una sola celda y sin variante emoji (nada de ✉, ✈ ni ⌨, que algunas terminales dibujan a doble ancho), así que no descuadran las ramas.
+  Las figuras están en `hooks/caras.ts`. En `fallando`, la primera línea es `(×_×)✗` y la segunda lleva la herramienta del rol (`_█_≡` para el Programador). Los iconos son de una sola celda y sin variante emoji (nada de ✉, ✈ ni ⌨, que algunas terminales dibujan a doble ancho), así que no descuadran las ramas.
 
 - **Escritorio, VS Code y móvil**: cada muñequito es un SVG de 32 px animado con CSS (solo `transform` y `opacity`). En escritorio, al pasar el ratón aparece la tarea del agente. En VS Code el SVG se muestra como imagen, así que no tiene ese tooltip; el texto alternativo sí está.
 - Con `prefers-reduced-motion` las animaciones se apagan y cada muñequito queda en su postura.
@@ -98,6 +99,14 @@ Los agentes que ya terminaron, del más reciente al más antiguo, con un icono d
 | ? | Pregunta (ver [Qué cuenta como pregunta](#qué-cuenta-como-pregunta)) |
 
 Un agente que termina con una pregunta aparece aquí con `?`. Mientras la pregunta siga vigente, también sale en el árbol.
+
+Un agente que el plugin cerró sin informe sale con `· sin informe` al final de su línea. El icono es el de su estado real: `■` si quedó detenido, y `✓` o `✗` si el motor dice que terminó o falló. El plugin lo cierra en cuanto pasa una de estas cosas:
+
+- El motor dice que ya terminó, o deja de listarlo, y han pasado 2 min desde su última señal (así da tiempo a que llegue el informe).
+- Pasan 30 minutos sin señales, si es un agente de Workflow (no sale en la lista del motor) o si el motor no responde.
+- Se acaba la sesión o se empieza una nueva (`startup`, `resume`, `clear` o `fork`) con el agente todavía trabajando.
+
+Un cierre no se deshace: ninguna señal posterior vuelve a poner el agente en "trabajando". Si llega su informe más tarde, la línea pasa a su estado real y deja de llevar la marca.
 
 ### Tokens y coste
 
@@ -133,11 +142,11 @@ Un informe que no sigue ninguno de estos formatos no se detecta como pregunta.
 ## Cómo se dibuja "Ahora"
 
 - **★ Director** va siempre arriba. Si hay un director trabajando, sale en su color, con modelo, hora de inicio y consumo. Debajo va su tarea.
-- Si no hay ningún director trabajando, la raíz sale en gris con `· en espera`, o con `· entregó ✓ · duración` / `· pregunta: …` si acaba de hacer algo.
+- Si no hay ningún director trabajando, la raíz sale en gris con `· en espera`, o con `· entregó ✓ · duración`, `· pregunta: …` o `· falló ✗ · duración` si acaba de hacer algo.
 - Si hay varios directores activos, muestra `×N` y los datos del más reciente.
 - Debajo, con ramas `├─`, `└─` y `│`, van los subagentes que trabajan, los que acaban de entregar y las preguntas vigentes. Cada uno tiene su muñequito, su icono y su color, modelo, hora de inicio, consumo y una línea con su tarea.
 
-Un subagente aparece al lanzarse y, al terminar, se queda 2,5 s en la fase entregando antes de pasar al Historial.
+Un subagente aparece al lanzarse y, al terminar, se queda 2,5 s en la fase entregando (o fallando, si falló o se detuvo) antes de pasar al Historial.
 
 Ejemplo de texto, con un Planificador y un Programador que lanza un Tester:
 
@@ -184,7 +193,7 @@ Los iconos son de una sola celda, no emojis. Así se pueden colorear y no descua
 
 - En terminales con ancho de carácter "wide" para ambiguos (locales CJK), los símbolos pueden desalinear las ramas y las figuras.
 - En terminales de 16 colores, los colores hex se aproximan al más cercano.
-- Un agente que muera sin informar de su final puede quedarse en "trabajando" en el árbol. Es el mismo comportamiento que tenía antes el panel.
+- Un agente que muera sin informar de su final puede seguir "trabajando" en el árbol hasta que el motor lo dé por terminado o deje de listarlo (2 min después de su última señal). Si es de un Workflow, o si el motor no responde, el plazo son 30 minutos sin señales. Después sale en el Historial con `· sin informe`.
 - Las preguntas dependen del formato del informe. Si el subagente no empieza con `PREGUNTA` o `Falta información` o no usa el encabezado, el panel lo muestra como completado.
 
 ## Cómo se cuentan los tokens
@@ -192,7 +201,7 @@ Los iconos son de una sola celda, no emojis. Así se pueden colorear y no descua
 - `↑` es la **entrada**: tokens sin caché + leídos de la caché + escritos en la caché.
 - `↓` es la **salida**, incluido el pensamiento.
 
-Se suman al final de cada turno del subagente, con las cifras que devuelve la API.
+Se suman al final de la ejecución del subagente (un `turn.complete` por ejecución del bucle; un teammate o un agente reanudado tiene varios y se suman), con las cifras que devuelve la API.
 
 ## Cómo se estima el coste
 
@@ -306,3 +315,4 @@ Los tests están en `tests/`:
 - `relevo-motor.test.tsx`: archivo, registro, git y entrega con versión del almacén.
 - `relevo-flujo.test.tsx`: flujo completo: herramienta, guardado, `/clear`, respaldo, caducidad, carreras y entrega.
 - `relevo-panel.test.tsx`: avisos de contexto, botón y textos de cada fase en el panel.
+- `fantasmas.test.tsx`: agentes sin informe: cierres por el motor, por inactividad, al acabar o empezar sesión, informes tardíos y Workflow.

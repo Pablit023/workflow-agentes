@@ -2,9 +2,11 @@
 // Solo se animan transform y opacity con CSS; sin scripts ni referencias externas.
 
 import type { Fase } from './fases'
+import type { EstadoAgente } from '../types'
 
 export const VIOLETA = '#8B5CF6'
 export const GRIS_SVG = '#8A8F98'
+export const ROJO = '#E5484D'
 const VERDE = '#3FB68B'
 const TINTA = '#2B2F36'
 
@@ -177,6 +179,16 @@ export function personajeSvg(o: {
     )
     kf.push(`@keyframes ${pt}-check{0%{transform:scale(0);opacity:0}100%{transform:scale(1);opacity:1}}`)
   }
+  if (fase === 'fallando') {
+    css.push(`.${pt}-k{animation:${pt}-sacude .6s ease-in-out forwards;${anima}}`)
+    kf.push(
+      `@keyframes ${pt}-sacude{0%{transform:translateX(0)}20%{transform:translateX(-2px)}40%{transform:translateX(2px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}100%{transform:translateX(0)}}`,
+    )
+    css.push(
+      `.${pt}-x{transform-box:fill-box;transform-origin:center;animation:${pt}-x .5s ease-out forwards;${anima}}`,
+    )
+    kf.push(`@keyframes ${pt}-x{0%{transform:scale(0);opacity:0}100%{transform:scale(1);opacity:1}}`)
+  }
   if (reposo) {
     // Estática: sin animación.
   }
@@ -206,10 +218,22 @@ export function personajeSvg(o: {
       linea(24, 33 + dy, 29, 33 + dy, TRAZO),
       linea(35, 33 + dy, 40, 33 + dy, TRAZO),
     )
+  } else if (fase === 'fallando') {
+    const aspa = { stroke: TINTA, 'stroke-width': 1.6, 'stroke-linecap': 'round' }
+    cuerpo.push(
+      ruta('M24.5 30L28.5 34M28.5 30L24.5 34', aspa),
+      ruta('M35.5 30L39.5 34M39.5 30L35.5 34', aspa),
+    )
   } else {
     cuerpo.push(circulo(26.5, 32, 2.2, { fill: TINTA }), circulo(37.5, 32, 2.2, { fill: TINTA }))
   }
-  piezas.push(activo ? grupo({ class: `${p}-b` }, cuerpo) : grupo({}, cuerpo))
+  piezas.push(
+    activo
+      ? grupo({ class: `${p}-b` }, cuerpo)
+      : fase === 'fallando'
+        ? grupo({ class: `${pt}-k` }, cuerpo)
+        : grupo({}, cuerpo),
+  )
 
   // Brazo y herramienta / gestos.
   if (activo) {
@@ -226,6 +250,11 @@ export function personajeSvg(o: {
     piezas.push(
       linea(46, 40, 52, 36, { stroke: TINTA, 'stroke-width': 2, 'stroke-linecap': 'round' }),
       grupo({ transform: 'translate(54 32) scale(.8)' }, herramienta(rol, color)),
+    )
+  } else if (fase === 'fallando') {
+    piezas.push(
+      linea(46, 40, 50, 48, { stroke: TINTA, 'stroke-width': 2, 'stroke-linecap': 'round' }),
+      grupo({ transform: 'translate(52 56) rotate(80) scale(.6)' }, herramienta(rol, color)),
     )
   } else {
     piezas.push(grupo({ transform: 'translate(52 52) scale(.6)', opacity: 0.55 }, herramienta(rol, color)))
@@ -284,6 +313,16 @@ export function personajeSvg(o: {
     )
   }
 
+  if (fase === 'fallando') {
+    // Insignia roja: estático visible (sin opacity 0); la animación la hace crecer.
+    piezas.push(
+      grupo({ class: `${pt}-x` }, [
+        circulo(14, 14, 9, { fill: ROJO }),
+        ruta('M10 10L18 18M18 10L10 18', { stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round' }),
+      ]),
+    )
+  }
+
   const style =
     css.length > 0
       ? `<style>${css.join('')}${kf.join('')}@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style>`
@@ -294,7 +333,7 @@ export function personajeSvg(o: {
 }
 
 /** Texto alternativo en español para el muñequito. */
-export function altPersonaje(nombre: string, fase: Fase, tarea?: string): string {
+export function altPersonaje(nombre: string, fase: Fase, tarea?: string, estado?: EstadoAgente): string {
   switch (fase) {
     case 'reposo':
       return `${nombre} en reposo`
@@ -306,5 +345,7 @@ export function altPersonaje(nombre: string, fase: Fase, tarea?: string): string
       return `${nombre} pregunta`
     case 'entregando':
       return `${nombre} entregó su informe`
+    case 'fallando':
+      return estado === 'detenido' ? `${nombre} se detuvo` : `${nombre} falló`
   }
 }

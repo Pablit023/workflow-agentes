@@ -117,20 +117,53 @@ test('subagente completado: Svg "entregó su informe" con avión/check durante D
   })
 })
 
-test('subagente fallido: desaparece al momento, sin Svg ni figura', async ($, on) => {
-  motor(on)
-  const d = await spawn($, `${P}director`)
-  const p = await spawn($, `${P}planificador`, { parentAgentId: d.agentId })
-  await report($, p.agentId, `${P}planificador`, 'failed')
-  await enSvg($, async ui => {
-    const todos = await svgs(ui)
-    expect(todos).toHaveLength(1)
-    expect(todos.find(x => /Planificador/.test(String(x.props.alt)))).toBeFalsy()
+for (const [status, verbo] of [
+  ['failed', 'falló'],
+  ['stopped', 'se detuvo'],
+] as const) {
+  test(`subagente ${status}: se ve «${verbo}» en rojo durante DESPEDIDA_MS y luego desaparece`, async ($, on) => {
+    const reloj = motor(on)
+    const d = await spawn($, `${P}director`)
+    const p = await spawn($, `${P}planificador`, { parentAgentId: d.agentId })
+    await report($, p.agentId, `${P}planificador`, status)
+    await enSvg($, async ui => {
+      const s = (await svgs(ui)).find(x => /^Planificador/.test(String(x.props.alt)))
+      expect(s).toBeTruthy()
+      expect(String(s.props.alt)).toContain(`Planificador ${verbo}`)
+      expect(s.props.source).toContain('-sacude')
+      expect(s.props.source).toContain('#E5484D')
+    })
+    await enSuperficie($, 'terminal', async ui => {
+      expect(await svgs(ui)).toHaveLength(0)
+      expect(await ui.find({ type: 'Text', text: new RegExp(`✗ Planificador`) })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: new RegExp(` · ${verbo} · `) })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: '(×_×)✗' })).toBeTruthy()
+    })
+    await reloj.advance(DESPEDIDA_MS)
+    await enSvg($, async ui => {
+      expect((await svgs(ui)).find(x => /Planificador/.test(String(x.props.alt)))).toBeFalsy()
+    })
+    await enSuperficie($, 'terminal', async ui => {
+      expect(await ui.find({ type: 'Text', text: new RegExp(` · ${verbo} · `) })).toBeFalsy()
+      expect(await ui.find({ type: 'Text', text: '(×_×)✗' })).toBeFalsy()
+      expect(await ui.find({ type: 'Text', text: status === 'failed' ? /✗ $/ : /■ $/ })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: 'Planificador' })).toBeTruthy()
+    })
   })
+}
+
+test('director que falla: la raíz muestra «falló ✗» y vuelve a «en espera»', async ($, on) => {
+  const reloj = motor(on)
+  const d = await spawn($, `${P}director`)
+  await report($, d.agentId, `${P}director`, 'failed')
   await enSuperficie($, 'terminal', async ui => {
-    expect(await svgs(ui)).toHaveLength(0)
-    expect(await ui.find({ type: 'Text', text: /◆ Planificador/ })).toBeFalsy()
-    expect(await ui.find({ type: 'Text', text: /→ Planificador/ })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: / · falló ✗ · / })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: / · en espera/ })).toBeFalsy()
+  })
+  await reloj.advance(DESPEDIDA_MS)
+  await enSuperficie($, 'terminal', async ui => {
+    expect(await ui.find({ type: 'Text', text: / · falló ✗ · / })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: / · en espera/ })).toBeTruthy()
   })
 })
 

@@ -47,6 +47,10 @@ export function figuraTexto(rol: string, fase: Fase): [string, string] {
       a = '(^‿^)'
       b = '/█\\→✓'
       break
+    case 'fallando':
+      a = '(×_×)✗'
+      b = `_█_${h}`
+      break
     default:
       a = '(•_•)'
       b = `/█\\${h}`

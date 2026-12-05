@@ -21,7 +21,7 @@ const PANEL = {
 
 const SUPERFICIES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 const P = 'workflow-agentes:'
-const FASES: Fase[] = ['reposo', 'llegando', 'trabajando', 'preguntando', 'entregando']
+const FASES: Fase[] = ['reposo', 'llegando', 'trabajando', 'preguntando', 'entregando', 'fallando']
 const ROLES = Object.keys(HERRAMIENTA)
 
 // ---------- Unitarios ----------
@@ -75,6 +75,7 @@ test('figuraTexto: marcas de cada fase', () => {
     expect(junto(rol, 'entregando')).toContain('→')
     expect(junto(rol, 'entregando')).toContain('✓')
     expect(junto(rol, 'reposo')).toContain('z')
+    expect(junto(rol, 'fallando')).toContain('✗')
   }
 })
 
