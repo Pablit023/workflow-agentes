@@ -33,6 +33,18 @@ export type EjecucionAgente = {
   costeUsd: number
   /** True si algún turno usó un modelo sin precio conocido (o deducido por familia). */
   precioAproximado: boolean
+  /** Esfuerzo (`effort`) con el que corre, si se conoce. */
+  esfuerzo?: string
+  /** Quién fijó el modelo: el ajuste del panel o quien lanzó el agente. */
+  origenModelo?: 'panel' | 'pedido'
+  /** Quién fijó el esfuerzo: el ajuste del panel o quien lanzó el agente. */
+  origenEsfuerzo?: 'panel' | 'pedido'
+  /** Largo en caracteres del encargo completo (para la heurística de Opus de más). */
+  largoEncargo?: number
+  /** Nivel de coste ya avisado, para no repetir el aviso. */
+  alertaCoste?: 'aviso' | 'alerta'
+  /** True si se avisó de que Opus era demasiado para esta tarea. */
+  opusDeMas?: true
 }
 
 export type TokensAgente = {
@@ -54,6 +66,10 @@ declare module 'claude-code' {
       ejecuciones: Shaped<EjecucionAgente[]>
       /** Contador que fuerza el repintado del panel (timers y medidas de sesión). */
       pulso: number
+      /** Modelo y esfuerzo ajustados por rol desde el panel. */
+      modelos: Shaped<{ v: 1; roles: Record<string, { modelo?: string; esfuerzo?: string }> }>
+      /** Si la sección de modelos del panel está desplegada. */
+      modelosAbierto: boolean
       /** Relevo de sesión: fase actual y, si se guardó, cuándo, dónde y si llevaba resumen. */
       relevo: {
         fase: FaseRelevo

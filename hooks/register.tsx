@@ -30,6 +30,24 @@ import {
   reiniciarSiAtascada,
 } from './relevo-flujo'
 import { avisoContexto } from './relevo'
+import {
+  CLAVE_MODELOS,
+  decidirEsfuerzo,
+  decidirModelo,
+  ROLES,
+  cambiados,
+  conAjuste,
+  etiquetaBoton,
+  etiquetaModelo,
+  modeloCorto,
+  normalizarConfig,
+  rolDelPlugin,
+  siguienteEsfuerzo,
+  siguienteModelo,
+} from './modelos'
+import type { ConfigModelos, Rol } from './modelos'
+import { esOpusParaPoco, marcaAlerta, subeAlerta, textoAlertaCoste, textoOpusParaPoco } from './alertas'
+import type { NivelAlerta } from './alertas'
 import { COLOR_NIVEL, barra, filasUso, horaCorta } from './uso'
 
 const PANEL = 'workflow-agentes'
@@ -51,11 +69,27 @@ export const relevo = atom(
   { fase: 'inactivo' },
 )
 
+// Modelo y esfuerzo por rol, ajustados desde el panel (la copia persistente vive en $.store).
+const modelos = atom(
+  { plugin: 'workflow-agentes', key: 'modelos' } as const,
+  { v: 1, roles: {} },
+  { shape: 'modelos-1' },
+)
+
+// Si la sección de modelos del panel está desplegada.
+const modelosAbierto = atom({ plugin: 'workflow-agentes', key: 'modelosAbierto' } as const, false)
+
 // Contador que se incrementa para que el panel se repinte (timers y medidas de sesión).
 const pulso = atom({ plugin: 'workflow-agentes', key: 'pulso' } as const, 0)
 
 type Dolar = StateDollar & {
+  store: {
+    get: (clave: string) => Promise<unknown>
+    set: (clave: string, valor: unknown) => Promise<unknown>
+    delete: (clave: string) => Promise<unknown>
+  }
   clock: { now: () => Promise<number>; after: TimerCall; every: TimerCall }
+  ui: { toast: (texto: string, opciones?: { timeoutMs?: number; key?: string }) => void }
   agent: { list: () => Promise<AgentInfo[]> }
 }
 
@@ -174,6 +208,144 @@ function armarReloj($: Dolar, hay: boolean): void {
   }
 }
 
+/** Cola de escrituras al store de modelos: se hacen una detrás de otra, nunca en paralelo. */
+let colaEscrituras: Promise<void> = Promise.resolve()
+/** Cambios de modelos aún sin terminar de guardar; mientras haya, el átomo manda sobre el store. */
+let escriturasPendientes = 0
+
+/**
+ * Escribe en el store el valor más reciente del átomo (una config sin roles borra la clave).
+ * Nunca lanza: si falla avisa con un toast y el átomo conserva el cambio.
+ */
+async function escribirConfig($: Dolar): Promise<void> {
+  try {
+    const config = normalizarConfig(await read($, modelos))
+    if (Object.keys(config.roles).length === 0) await $.store.delete(CLAVE_MODELOS)
+    else await $.store.set(CLAVE_MODELOS, config)
+  } catch {
+    avisar($, 'No se pudo guardar la configuración de modelos')
+  }
+}
+
+/** Aplica un cambio al átomo y lo persiste en la cola. Nunca lanza. */
+async function cambiarConfig($: Dolar, cambio: (actual: ConfigModelos) => ConfigModelos): Promise<void> {
+  escriturasPendientes++
+  try {
+    try {
+      await update($, modelos, actual => cambio(normalizarConfig(actual)))
+    } catch {
+      return
+    }
+    const tarea = colaEscrituras.then(() => escribirConfig($))
+    colaEscrituras = tarea
+    await tarea
+  } finally {
+    escriturasPendientes--
+  }
+}
+
+/** Avanza al siguiente valor del ciclo el modelo o el esfuerzo de un rol y lo persiste. */
+async function cambiarAjuste($: Dolar, rol: Rol, campo: 'modelo' | 'esfuerzo'): Promise<void> {
+  await cambiarConfig($, config => {
+    const ajuste = config.roles[rol]
+    return campo === 'modelo'
+      ? conAjuste(config, rol, { modelo: siguienteModelo(ajuste?.modelo) })
+      : conAjuste(config, rol, { esfuerzo: siguienteEsfuerzo(ajuste?.esfuerzo) })
+  })
+}
+
+/** Deja todos los roles con su valor por defecto y borra la config guardada. */
+async function restablecer($: Dolar): Promise<void> {
+  await cambiarConfig($, () => ({ v: 1, roles: {} }))
+}
+
+/** Decidido en tool.call, por tool_use_id, hasta que agent.spawn lo recoge (máx. 50). */
+const esfuerzosPendientes = new Map<
+  string,
+  { esfuerzo?: string; origen?: 'panel' | 'pedido'; config: ConfigModelos }
+>()
+const MAX_PENDIENTES = 50
+
+/**
+ * Lee la configuración de modelos del store del usuario y la deja en el átomo.
+ * Nunca lanza: si el store falla, o hay un cambio sin guardar, devuelve lo que haya en el átomo.
+ */
+async function leerConfig($: Dolar): Promise<ConfigModelos> {
+  const delAtomo = async () => {
+    try {
+      return normalizarConfig(await read($, modelos))
+    } catch {
+      return normalizarConfig(undefined)
+    }
+  }
+  if (escriturasPendientes > 0) return delAtomo()
+  try {
+    const config = normalizarConfig(await $.store.get(CLAVE_MODELOS))
+    if (escriturasPendientes > 0) return delAtomo() // un cambio empezó mientras se leía
+    let resultado = config
+    try {
+      const actual = await read($, modelos)
+      if (JSON.stringify(actual) !== JSON.stringify(config)) {
+        // la decisión se toma dentro del update: una pulsación posterior no queda pisada
+        await update($, modelos, previo => {
+          resultado = escriturasPendientes > 0 ? normalizarConfig(previo) : config
+          return escriturasPendientes > 0 ? previo : config
+        })
+      }
+    } catch {
+      // el átomo solo es la copia para el panel
+    }
+    return resultado
+  } catch {
+    return delAtomo()
+  }
+}
+
+/** Coste (USD) de las peticiones de cada subagente que aún no ha cerrado su turn.complete; solo en memoria. */
+const costeEnVivo = new Map<string, number>()
+
+/** Toast de alerta; sin toast disponible no pasa nada. */
+function avisar($: Dolar, texto: string): void {
+  try {
+    $.ui.toast(texto, { timeoutMs: 8000 })
+  } catch {
+    // sin toast el panel sigue mostrando la marca
+  }
+}
+
+/** Suma lo que cuesta una petición y avisa si el agente cruza un umbral antes de acabar. */
+async function alertaEnVivo($: Dolar, id: string, usage: (Parameters<typeof costeEstimado>[1] & { model: string }) | null | undefined) {
+  if (!usage) return
+  const activa = (await read($, ejecuciones)).find(una => una.id === id)
+  if (!activa || activa.estado !== 'trabajando') {
+    costeEnVivo.delete(id) // desconocido o ya cerrado: no se acumula nada
+    return
+  }
+  const usd = costeEstimado(usage.model, usage)?.usd ?? 0
+  const enVivo = (costeEnVivo.get(id) ?? 0) + usd
+  const cambio: { nivel?: NivelAlerta; nombre: string; total: number } = { nombre: '', total: 0 }
+  let encontrada = false
+  await update($, ejecuciones, lista =>
+    lista.map(una => {
+      if (una.id !== id || una.estado !== 'trabajando') return una
+      encontrada = true
+      cambio.total = una.costeUsd + enVivo
+      cambio.nivel = subeAlerta(una.alertaCoste, cambio.total)
+      cambio.nombre = nombreAgente(una.tipo)
+      return cambio.nivel ? { ...una, alertaCoste: cambio.nivel } : una
+    }),
+  )
+  if (!encontrada) {
+    costeEnVivo.delete(id)
+    return
+  }
+  costeEnVivo.set(id, enVivo)
+  if (cambio.nivel) {
+    avisar($, textoAlertaCoste(cambio.nombre, cambio.total, cambio.nivel))
+    pulsar($)
+  }
+}
+
 /** Cancela todos los timers del módulo (fin de sesión y tests). */
 export function reiniciarTemporizadores(): void {
   for (const t of pendientes) {
@@ -185,6 +357,8 @@ export function reiniciarTemporizadores(): void {
   }
   pendientes.clear()
   ultimaMarca.clear()
+  costeEnVivo.clear()
+  esfuerzosPendientes.clear()
   pararReloj()
 }
 
@@ -208,14 +382,7 @@ export function nombreAgente(tipo: string): string {
   return tipo
 }
 
-/** Alias corto del modelo: "claude-sonnet-5-5" → "sonnet". */
-export function modeloCorto(modelo: string): string {
-  const m = modelo.toLowerCase()
-  for (const familia of ['opus', 'sonnet', 'haiku', 'fable', 'mythos']) {
-    if (m.includes(familia)) return familia
-  }
-  return modelo
-}
+export { modeloCorto }
 
 /** Duración legible: 950 → "0s", 83000 → "1m 23s", 3720000 → "1h 2m". */
 export function duracion(ms: number): string {
@@ -534,12 +701,14 @@ export const register: Register = on => {
     } catch {
       // el reloj se rearmará con el siguiente evento
     }
+    await leerConfig($).catch(() => {})
 
     return next(e)
   })
 
   on('command.run', { command: 'agentes' }, async $ => {
     await $.ui.open({ id: PANEL, title: 'Equipo de agentes' })
+    await leerConfig($).catch(() => {})
 
     return { text: 'Panel de agentes abierto.' }
   })
@@ -590,9 +759,53 @@ export const register: Register = on => {
     }
   }).catch(($, e, next) => next(e))
 
+  // Esfuerzo por rol: solo se toca `effort` (nunca `model`: agent.spawn lo trataría como explícito).
+  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    let salida = e
+    try {
+      const tipo = e.subagent_type
+      if (tipo !== undefined && tipo !== 'fork' && rolDelPlugin(tipo)) {
+        const config = await leerConfig($)
+        const d = decidirEsfuerzo({ config, tipo, pedido: e.effort })
+        if (d.effort) salida = { ...e, effort: d.effort }
+        esfuerzosPendientes.set(e.tool_use_id, { esfuerzo: d.effort ?? e.effort, origen: d.origen, config })
+        while (esfuerzosPendientes.size > MAX_PENDIENTES) {
+          const vieja = esfuerzosPendientes.keys().next().value
+          if (vieja === undefined) break
+          esfuerzosPendientes.delete(vieja)
+        }
+      }
+    } catch {
+      salida = e // un fallo aquí nunca bloquea el lanzamiento
+    }
+    return next(salida)
+  }).catch(($, e, next) => next(e))
+
   // Inicio de un subagente: lo apuntamos como "trabajando".
   on('agent.spawn', async ($, e, next) => {
-    const lanzado = await next(e)
+    const pendiente = esfuerzosPendientes.get(e.tool_use_id)
+    esfuerzosPendientes.delete(e.tool_use_id)
+    let config: ConfigModelos | undefined = pendiente?.config
+    if (!config) {
+      try {
+        config = await leerConfig($)
+      } catch {
+        // sin configuración se lanza con lo que traiga
+      }
+    }
+    const d = config
+      ? decidirModelo({ config, tipo: e.subagentType, pedido: e.model, fork: e.fork, resume: !!e.resume })
+      : {}
+    const lanzado = await next(d.model ? { ...e, model: d.model } : e)
+    // Solo el esfuerzo que tool.call dejó anotado: sin él no se muestra ninguno.
+    const esfuerzo = pendiente?.esfuerzo
+    const origenEsfuerzo = pendiente?.origen
+    const origenModelo: 'panel' | 'pedido' | undefined =
+      e.model !== undefined
+        ? 'pedido'
+        : d.model && lanzado.model && modeloCorto(lanzado.model) === d.model
+          ? 'panel'
+          : undefined
     if (lanzado.agentId) {
       await barrerFantasmas($)
       const inicio = await $.clock.now()
@@ -602,6 +815,10 @@ export const register: Register = on => {
         descripcion: e.description,
         encargo: primeraLinea(e.prompt, 160),
         modelo: lanzado.model,
+        ...(origenModelo ? { origenModelo } : {}),
+        ...(esfuerzo !== undefined ? { esfuerzo: String(esfuerzo) } : {}),
+        ...(origenEsfuerzo ? { origenEsfuerzo } : {}),
+        ...(e.prompt !== undefined ? { largoEncargo: e.prompt.length } : {}),
         estado: 'trabajando',
         padre: e.parentAgentId,
         ...(e.workflow ? { workflow: true as const } : {}),
@@ -683,7 +900,14 @@ export const register: Register = on => {
   // Señal de vida de un subagente: cada paso de su bucle (como mucho una marca por minuto).
   on('turn.step', async function* ($, e, next) {
     const r = yield* next(e) // la petición al modelo no espera a la marca
-    if (e.agentId) await marcarActividad($ as Dolar, e.agentId)
+    if (e.agentId) {
+      await marcarActividad($ as Dolar, e.agentId)
+      try {
+        await alertaEnVivo($ as Dolar, e.agentId, r.usage)
+      } catch {
+        // la alerta en vivo nunca afecta al paso
+      }
+    }
     return r
   })
 
@@ -705,28 +929,55 @@ export const register: Register = on => {
       const estadoFinal: EstadoAgente =
         e.isAborted || e.reason === 'aborted' ? 'detenido' : e.reason === 'answer' ? 'completado' : 'fallido'
       const coste = uso ? costeEstimado(uso.model, uso) : undefined
+      costeEnVivo.delete(id) // desde aquí el coste real ya está en costeUsd
+      const cambio: { nivel?: NivelAlerta; opus?: boolean; nombre: string; usd: number; salida: number } = {
+        nombre: '',
+        usd: 0,
+        salida: 0,
+      }
       await update($, ejecuciones, lista =>
         lista.map(una => {
           if (una.id !== id) return una
+          cambio.nivel = undefined
+          cambio.opus = false
           let base: EjecucionAgente = una
           if (ahora !== undefined && una.estado === 'trabajando') {
             base = { ...una, ultimaActividad: ahora }
             if (una.workflow) base = { ...base, estado: estadoFinal, fin: ahora }
           }
           if (!uso) return base
+          const nuevoCoste = una.costeUsd + (coste?.usd ?? 0)
+          const salida = una.tokens.salida + uso.output_tokens
+          cambio.nivel = subeAlerta(una.alertaCoste, nuevoCoste)
+          if (!una.opusDeMas) {
+            cambio.opus = esOpusParaPoco({
+              modelo: una.modelo ?? uso.model,
+              tipo: una.tipo,
+              salida,
+              largoEncargo: una.largoEncargo,
+              origenModelo: una.origenModelo,
+            })
+          }
+          cambio.nombre = nombreAgente(una.tipo)
+          cambio.usd = nuevoCoste
+          cambio.salida = salida
           return {
             ...base,
             tokens: {
               entrada: una.tokens.entrada + uso.input_tokens,
-              salida: una.tokens.salida + uso.output_tokens,
+              salida,
               lecturaCache: una.tokens.lecturaCache + uso.cache_read_input_tokens,
               escrituraCache: una.tokens.escrituraCache + uso.cache_creation_input_tokens,
             },
-            costeUsd: una.costeUsd + (coste?.usd ?? 0),
+            costeUsd: nuevoCoste,
             precioAproximado: una.precioAproximado || !coste?.exacto,
+            ...(cambio.nivel ? { alertaCoste: cambio.nivel } : {}),
+            ...(cambio.opus ? { opusDeMas: true as const } : {}),
           }
         }),
       )
+      if (cambio.nivel) avisar($, textoAlertaCoste(cambio.nombre, cambio.usd, cambio.nivel))
+      if (cambio.opus) avisar($, textoOpusParaPoco(cambio.nombre, cambio.salida))
       if (cierraWorkflow) {
         repintarEn($, DESPEDIDA_MS)
         armarReloj($, await hayActividad($))
@@ -755,6 +1006,9 @@ export const register: Register = on => {
     const { fase, ruta } = await read($, relevo) // solo lectura: render nunca escribe estado
     const filaContexto = uso.find(f => f.etiqueta === 'Contexto')
     const nivelContexto = filaContexto?.nivel ?? 'normal'
+    const config = normalizarConfig(await read($, modelos))
+    const abierto = await read($, modelosAbierto)
+    const nCambiados = cambiados(config)
     const filas = Math.max(
       3,
       (e.viewport?.rows ?? 30) -
@@ -763,7 +1017,8 @@ export const register: Register = on => {
         2 -
         1 -
         lineas.length * 2 -
-        porAgente.length,
+        porAgente.length -
+        (abierto ? ROLES.length + 4 : 2),
     )
 
     return (
@@ -852,7 +1107,7 @@ export const register: Register = on => {
                 ) : (
                   <Text dimColor>
                     {director
-                      ? ` · ${modeloCorto(director.modelo)} · desde ${hora(director.inicio)} · ${consumo(director)}`
+                      ? ` · ${etiquetaModelo(director)} · desde ${hora(director.inicio)} · ${consumo(director)}`
                       : arbol.directorReciente && arbol.directorFase === 'entregando'
                         ? ` · entregó ✓ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`
                         : arbol.directorReciente
@@ -860,6 +1115,12 @@ export const register: Register = on => {
                           : ' · en espera'}
                   </Text>
                 )}
+                {director &&
+                  marcaAlerta(director).map(m => (
+                    <Text key={`raiz-alerta-${m.texto}`} color={m.color}>
+                      {m.texto}
+                    </Text>
+                  ))}
                 {!director && arbol.directorReciente && arbol.directorFase === 'preguntando' && (
                   <Text color={VIOLETA}>{` · pregunta: ${arbol.directorReciente.pregunta ?? ''}`}</Text>
                 )}
@@ -913,9 +1174,17 @@ export const register: Register = on => {
                       </Text>
                     ) : (
                       <Text dimColor>
-                        {` · ${modeloCorto(una.modelo)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
+                        {` · ${etiquetaModelo(una)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
                       </Text>
                     )}
+                    {!entrega &&
+                      !pregunta &&
+                      !falla &&
+                      marcaAlerta(una).map(m => (
+                        <Text key={`nodo-${una.id}-alerta-${m.texto}`} color={m.color}>
+                          {m.texto}
+                        </Text>
+                      ))}
                   </Text>
                   <Text mono dimColor wrap="truncate-end">
                     {una.descripcion || una.encargo}
@@ -942,6 +1211,11 @@ export const register: Register = on => {
                   {duracion((una.fin ?? una.inicio) - una.inicio)} · {consumo(una)}
                   {una.sinInforme ? ' · sin informe' : ''}
                 </Text>
+                {marcaAlerta(una).map(m => (
+                  <Text key={`hist-${una.id}-alerta-${m.texto}`} color={m.color}>
+                    {m.texto}
+                  </Text>
+                ))}
               </Text>
             ))}
         </Box>
@@ -972,6 +1246,64 @@ export const register: Register = on => {
             {total.precioAproximado ? ' (algún modelo con precio aproximado)' : ''}. La
             factura real es la que manda.
           </Text>
+        </Box>
+
+        <Box flexDirection="column">
+          <Box key="modelos-cabecera" flexDirection="row">
+            <Button
+              key="modelos-plegar"
+              variant="secondary"
+              onPress={() => {
+                void update($, modelosAbierto, v => !v).catch(() => {})
+              }}
+            >
+              {`Modelos${nCambiados > 0 ? ` (${nCambiados} cambiados)` : ''} ${abierto ? '▾' : '▸'}`}
+            </Button>
+          </Box>
+          {abierto && (
+            <Box flexDirection="column">
+              {ROLES.map(rol => {
+                const ajuste = config.roles[rol]
+                return (
+                  <Box key={`modelos-fila-${rol}`} flexDirection="row" gap={1}>
+                    <Text mono>{nombreAgente(`${PREFIJO}${rol}`).padEnd(12)}</Text>
+                    <Button
+                      key={`modelo-${rol}`}
+                      variant={ajuste?.modelo ? 'primary' : 'secondary'}
+                      onPress={() => {
+                        void cambiarAjuste($ as Dolar, rol, 'modelo')
+                      }}
+                    >
+                      {etiquetaBoton('modelo', rol, ajuste)}
+                    </Button>
+                    <Button
+                      key={`esfuerzo-${rol}`}
+                      variant={ajuste?.esfuerzo ? 'primary' : 'secondary'}
+                      onPress={() => {
+                        void cambiarAjuste($ as Dolar, rol, 'esfuerzo')
+                      }}
+                    >
+                      {etiquetaBoton('esfuerzo', rol, ajuste)}
+                    </Button>
+                  </Box>
+                )
+              })}
+              <Box key="modelos-pie" flexDirection="row">
+                <Button
+                  key="modelos-restablecer"
+                  variant="secondary"
+                  onPress={() => {
+                    void restablecer($ as Dolar)
+                  }}
+                >
+                  Restablecer
+                </Button>
+              </Box>
+              <Text dimColor wrap="truncate-end">
+                Se aplica desde el siguiente agente lanzado. Si Claude pide un modelo o esfuerzo concreto, gana el suyo.
+              </Text>
+            </Box>
+          )}
         </Box>
       </Box>
     )
