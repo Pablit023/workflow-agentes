@@ -68,7 +68,7 @@ En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él 
 ```
 Uso · 12:41
 5 h ━━━━━━────── 52% · reinicia en 3h 10m
-Contexto ━━━━━─────── 41% · 82,0k/200k
+Contexto ━━━━━─────── 41% · 164,0k/400k
 
 Ahora
 ★ Director · opus · desde 12:40:58 · ↑61,0k ↓5,4k · ~$0,32

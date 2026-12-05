@@ -6,6 +6,8 @@ import {
   duracionCorta,
   filasUso,
   horaCorta,
+  LIMITE_CONTEXTO,
+  pctContexto,
   nivelUso,
 } from '../hooks/uso'
 
@@ -324,4 +326,16 @@ test('session.end: cancela el reloj y los repintados pendientes', async ($, on) 
   } finally {
     await ui.unmount()
   }
+})
+
+test('contexto con ventana de 1M: se mide sobre el límite de 400k', () => {
+  expect(LIMITE_CONTEXTO).toBe(400_000)
+  // 380k de 1M es el 38 % del modelo, pero el 95 % del límite del plugin.
+  expect(pctContexto({ window: 1_000_000, tokens: 380_000 } as never)).toBe(95)
+  expect(pctContexto({ window: 1_000_000, percent: 32 } as never)).toBe(80)
+  // Ventanas menores que el límite se usan tal cual.
+  expect(pctContexto({ window: 200_000, tokens: 100_000 } as never)).toBe(50)
+  const fila = filasUso({ context: { window: 1_000_000, tokens: 200_000 } } as never, AHORA).find(f => f.etiqueta === 'Contexto')
+  expect(fila?.pct).toBe(50)
+  expect(fila?.detalle).toContain('/400')
 })

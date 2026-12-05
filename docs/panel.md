@@ -14,7 +14,7 @@ La cabecera dice `Uso · HH:MM` con la hora del último repintado. Debajo hay un
 
 - **5 h** y **Semana**: el porcentaje del límite de cada ventana y cuánto falta para que reinicie (`reinicia en …`).
 - **Gasto**: solo aparece si la suscripción tiene límite de gasto.
-- **Contexto**: cuánto ocupa la ventana de contexto de la sesión, con tokens usados y total. Desde el 80 % añade `· relevo pronto`, y desde el 95 % `· relevo necesario` (ver [Relevo de sesión](#relevo-de-sesión)).
+- **Contexto**: cuánto ocupa el contexto de la sesión sobre un límite de **400k tokens** (`LIMITE_CONTEXTO` en `hooks/uso.ts`, el mismo umbral de autocompactación), o sobre la ventana del modelo si es menor; con tokens usados y límite. Desde el 80 % añade `· relevo pronto`, y desde el 95 % `· relevo necesario` (ver [Relevo de sesión](#relevo-de-sesión)).
 
 Ejemplo:
 
@@ -22,7 +22,7 @@ Ejemplo:
 Uso · 10:02
 5 h ━━━━━━────── 52% · reinicia en 3h 10m
 Semana ━━━━━━━━━━── 84% · reinicia en 4d 6h
-Contexto ━━━━━─────── 41% · 82,0k/200k
+Contexto ━━━━━─────── 41% · 164,0k/400k
 ```
 
 La barra usa `━` para lo consumido y `─` para lo libre. El color depende del porcentaje:
