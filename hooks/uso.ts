@@ -44,11 +44,24 @@ export function duracionCorta(ms: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`
 }
 
-/** Porcentaje de contexto usado: `percent` si lo hay, o tokens/window*100. */
+/**
+ * Límite de contexto con el que trabaja el plugin: 400k tokens. Coincide con el umbral de
+ * autocompactación de Claude Code configurado por el usuario, así que el aviso (80 %) y el
+ * relevo (95 %) saltan antes de llegar a él aunque la ventana del modelo sea mayor (1M).
+ */
+export const LIMITE_CONTEXTO = 400_000
+
+/** Ventana efectiva: la del modelo, recortada a LIMITE_CONTEXTO. */
+export function ventanaContexto(c: SessionContextUsage): number {
+  return c.window > 0 ? Math.min(c.window, LIMITE_CONTEXTO) : LIMITE_CONTEXTO
+}
+
+/** Porcentaje de contexto usado sobre la ventana efectiva (`percent` reescalado, o tokens). */
 export function pctContexto(c?: SessionContextUsage): number | undefined {
   if (!c) return undefined
-  if (c.percent !== undefined) return c.percent
-  if (c.tokens !== undefined && c.window > 0) return (c.tokens / c.window) * 100
+  const ventana = ventanaContexto(c)
+  if (c.percent !== undefined) return c.window > 0 ? (c.percent * c.window) / ventana : c.percent
+  if (c.tokens !== undefined) return (c.tokens / ventana) * 100
   return undefined
 }
 
@@ -103,7 +116,7 @@ export function filasUso(
       etiqueta: 'Contexto',
       pct,
       nivel: nivelUso(pct),
-      detalle: c.tokens !== undefined ? `${tokensCorto(c.tokens)}/${tokensCorto(c.window)}` : '',
+      detalle: c.tokens !== undefined ? `${tokensCorto(c.tokens)}/${tokensCorto(ventanaContexto(c))}` : '',
     })
   } else {
     filas.push({ etiqueta: 'Contexto', nivel: 'normal', detalle: 'sin datos' })
