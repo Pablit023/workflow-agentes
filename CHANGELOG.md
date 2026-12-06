@@ -5,6 +5,18 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.6] - 2026-12-06
+
+### Añadido
+
+- Bloque "Modelos" en el panel /agentes: modelo (Haiku/Sonnet/Opus/por defecto) y esfuerzo (low…max/por defecto) por rol, botón Restablecer, configuración persistente por usuario, aplicada desde el siguiente agente lanzado. Si Claude pide un modelo o esfuerzo explícito, gana el suyo (#31).
+- Alertas de coste por agente: toast y marca en árbol e historial al pasar de 1 $ (aviso) y 3 $ (alerta), también en vivo mientras el agente trabaja (#32).
+- Aviso "opus para poco" cuando un agente del equipo usa Opus para una tarea pequeña (#32).
+
+### Cambiado
+
+- El árbol muestra el modelo efectivo, su origen (panel/pedido) y el esfuerzo (#31).
+
 ## [0.1.5] - 2026-12-05
 
 ### Añadido
@@ -62,6 +74,7 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - Nombre real del comando `/workflow-agentes:workflow` (#13, PR #14).
 
+[0.1.6]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.2...v0.1.3

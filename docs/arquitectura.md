@@ -17,6 +17,8 @@ hooks/
   dibujo.ts           muñequitos SVG de cada rol y fase (puro)
   uso.ts              filas y barras de la sección Uso (puro)
   precios.ts          tabla de precios y cálculo del coste estimado
+  modelos.ts          modelo y esfuerzo por rol: lógica pura (ciclos, decisiones, etiquetas)
+  alertas.ts          alertas de coste y de Opus para poco: lógica pura (umbrales, reglas, textos)
   relevo.ts           relevo de sesión: lógica pura (resumen, marco, guardas, avisos)
   relevo-motor.ts     relevo de sesión: E/S contra archivos, almacén y git
   relevo-flujo.ts     relevo de sesión: herramienta, /relevo, /clear, aviso automático y entrega
@@ -60,28 +62,31 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 
 | Evento | Para qué |
 | --- | --- |
-| `agent.spawn` | Inicio de un subagente: lo apunta como "trabajando" (con `workflow` si viene de un Workflow), barre fantasmas y programa el paso de "llegando" a "trabajando". |
-| `turn.complete` (con `agentId`) | Fin de la ejecución del subagente (uno por ejecución del bucle; un teammate o un agente reanudado tiene varios y se suman): suma tokens y coste y marca `ultimaActividad`. Si es un `agent()` de Workflow, que no tiene `agent.report`, lo cierra ahí mismo según `reason` (completado, fallido o detenido). Nunca revive a un agente cerrado. |
-| `turn.step` (con `agentId`) | Cada paso del bucle del subagente: marca `ultimaActividad`, como mucho una vez por minuto y agente. Es una señal de vida de respaldo. |
+| `agent.spawn` | Inicio de un subagente: lo apunta como "trabajando" (con `workflow` si viene de un Workflow), barre fantasmas y programa el paso de "llegando" a "trabajando". Si es un rol del plugin sin modelo pedido, fork ni resume, reescribe `model` con el del panel y anota el origen y el esfuerzo que dejó `tool.call`. |
+| `turn.complete` (con `agentId`) | Fin de la ejecución del subagente (uno por ejecución del bucle; un teammate o un agente reanudado tiene varios y se suman): suma tokens y coste, marca `ultimaActividad` y evalúa las alertas de coste y de Opus para poco con los tokens reales. Si es un `agent()` de Workflow, que no tiene `agent.report`, lo cierra ahí mismo según `reason` (completado, fallido o detenido). Nunca revive a un agente cerrado. |
+| `turn.step` (con `agentId`) | Cada paso del bucle del subagente: marca `ultimaActividad`, como mucho una vez por minuto y agente. Es una señal de vida de respaldo. Además suma el coste de esa petición al acumulado y da la alerta de coste en vivo, si cruza un umbral. |
+| `tool.call` (con `tool: 'Agent'`) | Antes de lanzar un rol del plugin, inyecta `effort` del panel (nunca `model`) y guarda la decisión por `tool_use_id`, para que `agent.spawn` la recoja. Fork y agentes ajenos pasan sin tocar. |
 | `agent.report` | Fin del subagente: completado (o pregunta), fallido o detenido. Programa la despedida (`entregando` o `fallando`). Un informe tardío de un agente cerrado sin informe manda sobre ese cierre. |
 | `session.measure` | Nueva medida de la sesión (contexto, límites): repinta la sección Uso y evalúa el aviso y el relevo automático del contexto. |
 | `session.state` | Cambio de estado de la sesión. Al quedar idle completa el relevo en curso (respaldo o `/clear`). |
 | `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. Barre los agentes inactivos (los que el motor ya no ve o terminó, y los que llevan 30 min sin señal) y rearma el reloj. No cierra todos los agentes, porque este evento también salta en recargas en caliente con agentes vivos. |
 | `session.end` | Cancela los timers, pasa el evento (`next(e)`) y, después, cierra como detenidos sin informe a los que seguían trabajando, si queda margen (`next.budget`). Con `reason: 'unload'` (plugin desactivado, agentes vivos) no barre. |
-| `tool.call` | Llamadas a `mcp__workflow-agentes__guardar_relevo`. El resto pasa sin tocar. |
+| `tool.call` (con `tool: 'mcp__workflow-agentes__guardar_relevo'`) | Llamadas a la herramienta del relevo. El resto pasa sin tocar. |
 | `classic.SessionStart` | Entrega el relevo guardado al empezar sesión (`clear` o `startup`). Con `startup`, `resume`, `clear` o `fork` cierra como sin informe a todos los que seguían trabajando. Solo `compact` no barre. |
 | `ui.render` sobre el `Pane` | Dibuja el panel. |
 | `command.run` | Los comandos `/agentes` y `/relevo`. |
 
 ### Estado
 
-Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código), con tres átomos:
+Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código), con cinco átomos:
 
 - `ejecuciones` (clave `workflow-agentes.ejecuciones`): la lista de subagentes, con su estado, tokens y coste. Su contrato está en `types/index.d.ts`.
 - `pulso` (clave `workflow-agentes.pulso`): un contador que no guarda nada. Se incrementa para obligar al panel a repintarse.
 - `relevo` (clave `workflow-agentes.relevo`): la fase del relevo de sesión (`inactivo`, `pidiendo`, `guardado`, `limpiando`), cuándo cambió, la ruta del resumen y el token de la petición en curso.
+- `modelos` (clave `workflow-agentes.modelos`, shape `modelos-1`): el modelo y el esfuerzo por rol, en la forma `{ v: 1, roles }`. Es la copia que lee el panel y la que se muestra en el bloque Modelos.
+- `modelosAbierto` (clave `workflow-agentes.modelosAbierto`): si el bloque Modelos está desplegado.
 
-Si cambian los campos de `EjecucionAgente` de forma incompatible, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2 ni en la 0.1.4: los campos nuevos `ultimaActividad`, `workflow` y `sinInforme` son opcionales y compatibles. Solo se sube si cambia la forma de forma incompatible.
+Si cambian los campos de `EjecucionAgente` de forma incompatible, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2, la 0.1.4 ni la 0.1.6: los campos nuevos `ultimaActividad`, `workflow` y `sinInforme` (0.1.1) y `esfuerzo`, `origenModelo`, `origenEsfuerzo`, `largoEncargo`, `alertaCoste` y `opusDeMas` (0.1.6) son opcionales y compatibles. Solo se sube si cambia la forma de forma incompatible.
 
 Los átomos se declaran con literales en cada archivo que los usa (`register.tsx` y `relevo-flujo.ts`), porque el motor lo exige.
 
@@ -89,6 +94,8 @@ El almacén del plugin (`store`) guarda además dos claves por proyecto, con el 
 
 - `relevo:<hash>`: el registro del último relevo (ruta, instante, si está entregado y si llevaba resumen). Es lo que lee la entrega al empezar sesión.
 - `relevo-ultimo:<hash>`: el instante del último relevo, para el enfriamiento de 10 minutos del automático.
+
+Además hay una clave sin proyecto, `modelos`, con la configuración de modelo y esfuerzo por rol. La escribe `escribirConfig` en `register.tsx`. Las escrituras van en una cola (`colaEscrituras`), una detrás de otra. Mientras haya cambios sin terminar de guardar (`escriturasPendientes`), la lectura usa el átomo y no el store, para no pisar un cambio reciente. Si una escritura falla, sale un toast y el átomo conserva el cambio.
 
 `ui.render` lee `pulso` al empezar. Así el panel se repinta cuando cambia el contador, aunque no cambie la lista.
 
@@ -143,6 +150,26 @@ La sección "Ahora" dibuja un árbol: el Director en la raíz y, debajo, los sub
 - `lineasArbol(arbol)`: función pura. Aplana el árbol en profundidad y devuelve el prefijo de dibujo (`├─`, `└─`, `│`) de cada fila.
 - `estiloAgente(tipo)` y `ESTILOS`: icono y color por tipo de agente. Los tipos ajenos al plugin usan el estilo neutro.
 
+### Modelos y alertas
+
+El modelo y el esfuerzo del panel se aplican en dos eventos que comparten `tool_use_id`:
+
+1. `tool.call` con `tool: 'Agent'`. Si el `subagent_type` es de un rol del plugin, `decidirEsfuerzo` decide el esfuerzo. Si hay uno, se pone en `effort` de la llamada. La decisión se guarda en `esfuerzosPendientes`, por `tool_use_id` (máximo 50 entradas).
+2. `agent.spawn`. Recoge la decisión por `tool_use_id` y la borra. Decide el modelo con `decidirModelo` y lo pone en `model` antes de llamar a `next(e)`. Así sabe si el modelo lo pidió Claude (`origenModelo: 'pedido'`) o lo puso el panel (`'panel'`). Anota el esfuerzo que trae la decisión.
+
+```
+tool.call (Agent)  ──► esfuerzosPendientes[tool_use_id]  ──► agent.spawn (la recoge y la borra)
+  effort del panel                                            model del panel + origen
+```
+
+Si `agent.spawn` no encuentra decisión (la llamada no pasó por `tool.call`, como en un agente de Workflow), lee la configuración del store y aplica solo el modelo. Sin decisión previa no se muestra ningún esfuerzo.
+
+Un fallo en cualquiera de los dos hooks nunca bloquea el lanzamiento: se lanza el agente con lo que traiga.
+
+**Por qué no se usa `turn.step` para cambiar el modelo de la sesión principal.** `turn.step` sirve para medir a los subagentes (su coste y su señal de vida). Cambiar el modelo de la conversación principal rompe la caché de prompt, y el panel solo ajusta lo que se lanza como subagente. Por eso el plugin no toca la sesión principal.
+
+Las alertas de coste se evalúan en `turn.step` (en vivo) y en `turn.complete` (al terminar). Su lógica está en `hooks/alertas.ts`, y el detalle y los umbrales en [docs/panel.md](panel.md#alertas-de-coste).
+
 ### Dibujo: terminal y SVG
 
 Cada nodo se dibuja con `figuraNodo`, que elige la superficie:
@@ -163,8 +190,16 @@ Los tests de estas funciones están en `tests/`. Las reglas de colgado, las fase
 - `EjecucionAgente.ultimaActividad`: instante (ms) de la última señal del agente (`turn.step` o `turn.complete`). Sirve para detectar fantasmas.
 - `EjecucionAgente.workflow`: `true` si lo lanzó `agent()` de Workflow. Esos no tienen `agent.report` ni salen en `$.agent.list()`.
 - `EjecucionAgente.sinInforme`: `true` si el plugin lo cerró sin que llegara `agent.report`.
+- `EjecucionAgente.esfuerzo`: esfuerzo aplicado al agente (`low`, `medium`, `high`, `xhigh`, `max`), si lo hay.
+- `EjecucionAgente.origenModelo`: `'panel'` si el modelo lo puso el panel, `'pedido'` si lo pidió Claude. Sin valor, es el del frontmatter.
+- `EjecucionAgente.origenEsfuerzo`: quién fijó el esfuerzo: `'panel'` o `'pedido'`.
+- `EjecucionAgente.largoEncargo`: largo en caracteres del encargo (`prompt`). Lo usa la regla de Opus para poco.
+- `EjecucionAgente.alertaCoste`: nivel de coste ya avisado, `'aviso'` o `'alerta'`. Así no se repite un aviso.
+- `EjecucionAgente.opusDeMas`: `true` si ya saltó la alerta de Opus para poco.
 - `FaseRelevo`: `inactivo`, `pidiendo`, `guardado` y `limpiando`.
-- `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso` y `relevo`.
+- `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso`, `relevo`, `modelos` y `modelosAbierto`.
+
+Los campos nuevos de `EjecucionAgente` son opcionales. Por eso el shape de `ejecuciones` sigue en `ejecuciones-3`.
 
 ## Relevo de sesión
 

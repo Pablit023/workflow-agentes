@@ -2,7 +2,7 @@
 
 El panel aparece junto al chat de Claude Code la primera vez que trabaja un agente del workflow. También se abre con `/agentes`.
 
-Tiene cuatro secciones, de arriba abajo: **Uso**, **Ahora**, **Historial** y **Tokens y coste**.
+Tiene cinco secciones, de arriba abajo: **Uso**, **Ahora**, **Historial**, **Tokens y coste** y **Modelos**.
 
 El panel muestra todos los subagentes de la sesión, no solo los del workflow.
 
@@ -100,6 +100,8 @@ Los agentes que ya terminaron, del más reciente al más antiguo, con un icono d
 
 Un agente que termina con una pregunta aparece aquí con `?`. Mientras la pregunta siga vigente, también sale en el árbol.
 
+Las marcas de coste y de Opus para poco (ver [Alertas de coste](#alertas-de-coste)) también salen en esta lista.
+
 Un agente que el plugin cerró sin informe sale con `· sin informe` al final de su línea. El icono es el de su estado real: `■` si quedó detenido, y `✓` o `✗` si el motor dice que terminó o falló. El plugin lo cierra en cuanto pasa una de estas cosas:
 
 - El motor dice que ya terminó, o deja de listarlo, y han pasado 2 min desde su última señal (así da tiempo a que llegue el informe).
@@ -111,6 +113,10 @@ Un cierre no se deshace: ninguna señal posterior vuelve a poner el agente en "t
 ### Tokens y coste
 
 El consumo agrupado por tipo de agente (con cuántas veces se ha lanzado), el total de los agentes y el coste de la sesión completa que calcula Claude Code (incluye la conversación principal).
+
+### Ajuste por rol
+
+Un bloque plegable al final del panel para elegir modelo y esfuerzo por rol. Ver [Modelos](#modelos).
 
 ## Qué cuenta como pregunta
 
@@ -144,7 +150,7 @@ Un informe que no sigue ninguno de estos formatos no se detecta como pregunta.
 - **★ Director** va siempre arriba. Si hay un director trabajando, sale en su color, con modelo, hora de inicio y consumo. Debajo va su tarea.
 - Si no hay ningún director trabajando, la raíz sale en gris con `· en espera`, o con `· entregó ✓ · duración`, `· pregunta: …` o `· falló ✗ · duración` si acaba de hacer algo.
 - Si hay varios directores activos, muestra `×N` y los datos del más reciente.
-- Debajo, con ramas `├─`, `└─` y `│`, van los subagentes que trabajan, los que acaban de entregar y las preguntas vigentes. Cada uno tiene su muñequito, su icono y su color, modelo, hora de inicio, consumo y una línea con su tarea.
+- Debajo, con ramas `├─`, `└─` y `│`, van los subagentes que trabajan, los que acaban de entregar y las preguntas vigentes. Cada uno tiene su muñequito, su icono y su color, modelo, hora de inicio, consumo y una línea con su tarea. El modelo va con su origen si lo puso el panel o Claude (ver [Modelos](#modelos)), y si un agente cruza un umbral de coste o usa Opus para poco, sale una marca al final de su línea (ver [Alertas de coste](#alertas-de-coste)).
 
 Un subagente aparece al lanzarse y, al terminar, se queda 2,5 s en la fase entregando (o fallando, si falló o se detuvo) antes de pasar al Historial.
 
@@ -158,7 +164,7 @@ Ahora
 │    Diseñar el plan
 └─ λ Programador · sonnet · desde 10:05:02 · ↑20,4k ↓2,8k · ~$0,03
    │ Implementar paso 1
-   └─ ▲ Tester · sonnet · desde 10:06:30 · ↑5,0k ↓600 · <$0,01
+   └─ ▲ Tester · haiku (panel) · high · desde 10:06:30 · ↑5,0k ↓600 · <$0,01
         Escribir tests del árbol
 ```
 
@@ -284,6 +290,103 @@ Si al terminar el turno no hubo llamada a `guardar_relevo`, el plugin guarda sol
 
 Un plugin no puede abrir una sesión independiente nueva. Lo más cercano es `/clear` en la misma ventana, más la entrega al empezar. El código está en `hooks/relevo.ts` (lógica pura), `hooks/relevo-motor.ts` (archivos, almacén y git) y `hooks/relevo-flujo.ts` (orquestación).
 
+## Modelos
+
+Es el bloque plegable del final del panel. La cabecera `Modelos ▸` lo despliega (`▾` cuando está abierto). Si hay algún rol con ajuste, la cabecera dice `Modelos (N cambiados)`.
+
+Desplegado, hay una fila por rol con dos botones:
+
+- **modelo**: cada pulsación pasa al siguiente valor: por defecto → haiku → sonnet → opus → por defecto.
+- **esfuerzo**: cada pulsación pasa al siguiente valor: por defecto → low → medium → high → xhigh → max → por defecto.
+
+"Por defecto" significa, para el modelo, el que trae el frontmatter de `agents/<rol>.md`. Para el esfuerzo, significa no tocar nada. El texto del botón lo dice: `modelo: por defecto (opus)`, `modelo: haiku`, `esfuerzo: por defecto` o `esfuerzo: high`. Los botones con un valor cambiado se resaltan. **Restablecer** devuelve todos los roles a su valor por defecto y borra la configuración guardada.
+
+### Cómo se aplica
+
+- El cambio vale desde el siguiente agente lanzado. Un agente que ya está trabajando no cambia.
+- Si Claude pide un modelo o un esfuerzo concreto en la llamada `Agent`, gana el suyo. El panel sustituye al valor por defecto del rol, y la llamada ya tenía prioridad sobre el frontmatter.
+- Si la sesión fuerza un modelo para todos los subagentes, ese modelo gana.
+
+### Cuándo no se aplica
+
+- **Forks**: no se toca ni el modelo ni el esfuerzo.
+- **Agentes reanudados** (`resume`): no se cambia el modelo, y la fila no muestra esfuerzo.
+- **Agentes que no son del plugin**, por ejemplo `general-purpose`.
+- **La sesión principal**: no se toca, porque cambiar el modelo rompe la caché de prompt.
+
+El Director sí queda cubierto, porque se lanza como subagente.
+
+Los agentes lanzados desde Workflow reciben el modelo pero no el esfuerzo, porque el esfuerzo solo puede inyectarse en la herramienta `Agent`.
+
+### Dónde se guarda
+
+La configuración es por usuario. Se guarda en el almacén del plugin, con la clave `modelos` (sin proyecto), bajo el directorio de configuración de Claude Code (`CLAUDE_CONFIG_DIR` o `~/.claude`). Así se comparte entre proyectos y sesiones. Si el guardado falla, sale un toast: `No se pudo guardar la configuración de modelos`.
+
+### Qué se ve en Ahora
+
+Cada fila de **Ahora** muestra el modelo efectivo y de dónde sale:
+
+| Texto | Significado |
+| --- | --- |
+| `sonnet` | El del frontmatter. No hay ajuste. |
+| `haiku (panel)` | Lo puso el panel. |
+| `opus (pedido)` | Lo pidió Claude en la llamada `Agent`. |
+
+Si se aplicó un esfuerzo, se añade ` · high` (o el que sea). Por ejemplo: `▲ Tester · haiku (panel) · high`.
+
+### Limitación
+
+`MODELO_FRONTMATTER` en `hooks/modelos.ts` es una copia del frontmatter de `agents/*.md`. Lo usan el texto de los botones y la heurística de [Opus para poco](#opus-para-poco). Si cambias el `model` de un agente, cambia también esa constante. Si no, el texto del botón no coincidirá con el modelo real.
+
+## Alertas de coste
+
+El panel avisa cuando un agente cuesta mucho y cuando usa Opus para una tarea pequeña.
+
+### Umbrales
+
+| Constante | Valor | Marca en el panel | Color |
+| --- | --- | --- | --- |
+| `UMBRAL_COSTE_AVISO` | 1 $ | `· coste alto` | Amarillo (tema `warning`) |
+| `UMBRAL_COSTE_ALERTA` | 3 $ | `· coste muy alto` | Rojo (tema `error`) |
+
+### Cómo se avisa
+
+Cada aviso sale como toast de 8 segundos, con un texto como `Revisor ha gastado ~$1,20 (coste alto)`. Además deja una marca en la línea del agente, en **Ahora** y en **Historial**.
+
+Se avisa una vez por nivel y por agente. Un agente que pasa de coste alto a muy alto avisa otra vez. Un nivel ya avisado no se repite.
+
+### Cuándo se evalúa
+
+- **En vivo**: con cada petición del agente (`turn.step`). Suma el coste de esa petición al acumulado y avisa si cruza un umbral antes de acabar.
+- **Al terminar**: con `turn.complete`, con las cifras finales.
+
+Es una estimación con los precios de `hooks/precios.ts`, la misma que muestra la columna de coste. Lo que manda es la factura.
+
+### Opus para poco
+
+Heurística que avisa cuando un agente usa Opus y el trabajo no lo pedía. Se evalúa al terminar el agente, con los tokens de salida reales. Esta es la regla exacta, copiada del comentario de `hooks/alertas.ts`:
+
+> Agente del plugin que no sea el director, en Opus y sin que el usuario lo eligiera en el panel.
+> - Si Opus viene del frontmatter del rol (revisor, planificador) y nadie lo pidió, es lo esperado: solo se avisa con salida < OPUS_SALIDA_MINIMA y encargo < OPUS_BRIEF_CORTO.
+> - En el resto (Opus pedido explícitamente, o roles sin Opus de serie) se avisa con salida < OPUS_SALIDA_PEQUENA, o < OPUS_SALIDA_MEDIA con un encargo < OPUS_BRIEF_CORTO.
+
+En resumen:
+
+- No aplica al Director. Tampoco aplica si el usuario eligió Opus en el panel.
+- Para revisor y planificador, que traen Opus de serie, la regla es más estricta: solo avisa con salidas muy pequeñas.
+- El aviso es un toast y una marca amarilla `· opus para poco`. El texto del toast tiene esta forma: `Revisor usa Opus para una tarea pequeña (850 tokens de salida): ¿basta Sonnet?`.
+
+| Constante | Valor | Uso |
+| --- | --- | --- |
+| `OPUS_SALIDA_PEQUENA` | 2000 | Salida por debajo de la cual Opus casi seguro sobra. |
+| `OPUS_SALIDA_MEDIA` | 5000 | Salida por debajo de la cual Opus sobra si el encargo era corto. |
+| `OPUS_BRIEF_CORTO` | 300 | Caracteres del encargo por debajo de los cuales es corto. |
+| `OPUS_SALIDA_MINIMA` | 800 | Salida por debajo de la cual sobra Opus en revisor y planificador, si el encargo era corto. |
+
+### Dónde se cambian
+
+Los umbrales y las constantes de Opus están al principio de `hooks/alertas.ts`. Los textos de los avisos están en el mismo archivo (`textoAlertaCoste` y `textoOpusParaPoco`), y las marcas en `marcaAlerta`. Si cambias un umbral, revisa también `tests/alertas.test.tsx` y `tests/alertas-panel.test.tsx`.
+
 ## Código y tests
 
 El panel está en `hooks/register.tsx`, con la lógica repartida en módulos. Los que no tocan el motor son puros:
@@ -297,6 +400,8 @@ El panel está en `hooks/register.tsx`, con la lógica repartida en módulos. Lo
 | `hooks/dibujo.ts` | Muñequitos SVG por rol y fase (`personajeSvg`) y su texto alternativo. |
 | `hooks/uso.ts` | Filas de la sección Uso, barras y niveles de color (`filasUso`, `barra`). |
 | `hooks/precios.ts` | Tabla de precios y cálculo del coste estimado. |
+| `hooks/modelos.ts` | Modelo y esfuerzo por rol, lógica pura: ciclos de los botones, decisión del modelo y del esfuerzo, etiquetas. |
+| `hooks/alertas.ts` | Alertas de coste y "Opus para poco", lógica pura: umbrales, niveles, la regla de Opus y los textos. |
 | `hooks/relevo.ts` | Relevo de sesión, lógica pura: resumen, marco de entrega, guardas y avisos. |
 | `hooks/relevo-motor.ts` | Relevo de sesión, E/S: escribe el `.md`, el registro del almacén y el estado de git. |
 | `hooks/relevo-flujo.ts` | Relevo de sesión, orquestación: herramienta, `/relevo`, `/clear`, aviso automático y entrega. |
@@ -316,3 +421,8 @@ Los tests están en `tests/`:
 - `relevo-flujo.test.tsx`: flujo completo: herramienta, guardado, `/clear`, respaldo, caducidad, carreras y entrega.
 - `relevo-panel.test.tsx`: avisos de contexto, botón y textos de cada fase en el panel.
 - `fantasmas.test.tsx`: agentes sin informe: cierres por el motor, por inactividad, al acabar o empezar sesión, informes tardíos y Workflow.
+- `modelos.test.tsx`: lógica pura de modelos y esfuerzo: normalizar la configuración, los ciclos, decidir el modelo y el esfuerzo, y las etiquetas.
+- `modelos-aplicar.test.tsx`: el modelo y el esfuerzo llegan al agente lanzado (`tool.call` y `agent.spawn`), con su origen, y se respetan forks, resume, agentes ajenos y pedidos explícitos.
+- `modelos-panel.test.tsx`: el bloque Modelos del panel: plegado, pulsaciones, resaltado, Restablecer, persistencia y fallo de guardado.
+- `alertas.test.tsx`: lógica pura de alertas: umbrales, niveles, la regla de Opus para poco y los textos.
+- `alertas-panel.test.tsx`: alertas en el panel: avisos en vivo y al terminar, marcas en Ahora e Historial, y Opus para poco.

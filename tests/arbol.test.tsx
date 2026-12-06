@@ -355,12 +355,13 @@ test('(j) Historial se recorta según las filas del viewport y los nodos activos
   }
   await reloj.advance(DESPEDIDA_MS) // los terminados ya no están en "Ahora"
   // filas = 30 - 14 - 4 (cabecera de uso: título, hueco y 2 filas) - 1 (director)
-  //         - 2 (hueco + botón/estado de relevo) - 1 nodo*2 - 3 tipos = 4
-  // Se conservan los 4 más recientes: hist-08..hist-11.
+  //         - 2 (hueco + botón/estado de relevo) - 1 nodo*2 - 3 tipos
+  //         - 2 (hueco + cabecera de Modelos, plegado) = 2, y el mínimo de 3 filas manda: 3
+  // Se conservan los 3 más recientes: hist-09..hist-11.
   await enTodas($, async ui => {
     for (let i = 0; i < 12; i++) {
       const hallado = await ui.find({ type: 'Text', text: new RegExp(`hist-${String(i).padStart(2, '0')} ·`) })
-      expect([i, Boolean(hallado)]).toEqual([i, i >= 8])
+      expect([i, Boolean(hallado)]).toEqual([i, i >= 9])
     }
   })
 })
