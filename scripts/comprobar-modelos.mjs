@@ -45,6 +45,7 @@ const CLAVES = [
   'relevoAutomatico',
   'umbralAvisoPct',
   'umbralRelevoPct',
+  'abrirPanelAlEmpezar',
 ]
 try {
   const { AJUSTES_POR_DEFECTO } = await import(pathToFileURL(resolve(raiz, 'hooks', 'ajustes.ts')).href)

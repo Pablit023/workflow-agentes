@@ -15,7 +15,7 @@ Plugin de Claude Code con un equipo de agentes coordinados por un **Director**, 
 | Comando | Qué hace |
 | --- | --- |
 | `/workflow-agentes:workflow <tarea>` | Entrega la tarea al Director, que la divide y la reparte entre el equipo. |
-| `/agentes` | Abre el panel del equipo (se abre solo la primera vez que trabaja un agente del workflow). |
+| `/agentes` | Abre el panel del equipo. También se abre solo al empezar cada sesión (ajuste `abrirPanelAlEmpezar`) y la primera vez que trabaja un agente del workflow. |
 | `/relevo` | Pide a Claude un resumen de la sesión, lo guarda y empieza una sesión limpia. Ver [Relevo de sesión](#relevo-de-sesión). |
 | `/agentes-informe` | Guarda el historial de agentes de la sesión como informe Markdown. Ver [Informe del historial](#informe-del-historial). |
 

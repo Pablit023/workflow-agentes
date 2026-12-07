@@ -37,6 +37,7 @@ import {
   asegurarHerramienta,
   atenderHerramienta,
   alConectarSuperficie,
+  alEnviarPrompt,
   entregaPendiente,
   evaluarRelevo,
   iniciarRelevo,
@@ -1214,6 +1215,11 @@ export const register: Register = (on, options) => {
       } catch {
         // no afecta a la entrega del relevo
       }
+      // Arranque real (no una recarga del plugin): el panel se abre solo si el ajuste lo pide.
+      // Sin superficie (escritorio al arrancar) queda abierto sin dibujar hasta que se conecte una.
+      if (ajustesActuales().abrirPanelAlEmpezar) {
+        void $.ui.open({ id: PANEL, title: 'Equipo de agentes' }).catch(() => {})
+      }
     }
     try {
       const texto = await entregaPendiente($, e.source)
@@ -1228,10 +1234,17 @@ export const register: Register = (on, options) => {
   on('session.attach', async ($, e, next) => {
     const r = await next(e)
     try {
-      alConectarSuperficie($)
+      await alConectarSuperficie($, e.surface)
     } catch {
       // el aviso es secundario
     }
+    return r
+  }).catch(($, e, next) => next(e))
+
+  // Por si la superficie nunca anuncia su conexión: el primer mensaje del usuario saca el aviso.
+  on('prompt.submit', async ($, e, next) => {
+    const r = await next(e)
+    void alEnviarPrompt($).catch(() => {})
     return r
   }).catch(($, e, next) => next(e))
 

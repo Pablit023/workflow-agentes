@@ -30,6 +30,11 @@ export function claveDiagnosticoEntrega(cwd: string): string {
   return 'relevo-entrega:' + hashCorto(normalizarCwd(cwd))
 }
 
+/** Clave del store con el aviso de entrega en espera y su diagnóstico (session.attach, vía). */
+export function claveAvisoRelevo(cwd: string): string {
+  return 'relevo-aviso:' + hashCorto(normalizarCwd(cwd))
+}
+
 /** Carpeta de datos del plugin: `<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes`. */
 export async function carpetaPlugin($: Pick<CoreEngineInterface, 'env'>): Promise<string> {
   const config = await $.env.get('CLAUDE_CONFIG_DIR')

@@ -17,6 +17,7 @@ import {
   validarContenido,
 } from './relevo'
 import {
+  claveAvisoRelevo,
   claveDiagnosticoEntrega,
   claveUltimoRelevo,
   guardarRelevo,
@@ -66,13 +67,16 @@ let enIdle = false
 let guardando = false
 const yaAuto = new Set<string>()
 const avisados = new Set<string>()
-/** Aviso de entrega que no se pudo mostrar porque aún no había superficie (escritorio, VS Code). */
+/** Aviso de entrega que no se pudo mostrar porque aún no había superficie (escritorio, VS Code); copia en el store. */
 let avisoPendiente: string | undefined
+/** True cuando un mensaje del usuario ya miró si había aviso en espera (evita leer el store en cada uno). */
+let avisoRevisado = false
 
 /** Reinicia todas las variables del módulo (tests). */
 export function reiniciarFlujo(): void {
   nombreHerramienta = undefined
   avisoPendiente = undefined
+  avisoRevisado = false
   ultimoEstado = 'idle'
   ultimoRelevoAt = undefined
   peticionViva = undefined
@@ -404,18 +408,116 @@ export async function evaluarRelevo($: DolarFlujo): Promise<void> {
 }
 
 const AVISO_CARGADO = 'Relevo de la sesión anterior cargado'
+/** Conexiones de superficie que se guardan como diagnóstico. */
+const MAX_CONEXIONES = 5
 
-/** Aviso de entrega guardado hasta que se conecte una superficie; `undefined` si no hay ninguno. */
+/** Por dónde salió el aviso de entrega. */
+export type ViaAviso = 'inmediato' | 'attach' | 'prompt'
+
+/**
+ * Aviso de entrega en el store, por proyecto: sobrevive a una recarga del plugin. `sesion` impide
+ * mostrar en otra sesión un aviso que se quedó sin salir; `conexiones` y `mostrado` son diagnóstico.
+ */
+export type RegistroAviso = {
+  sesion?: string
+  texto?: string
+  at: number
+  conexiones: { surface: string; at: number }[]
+  mostrado?: { via: ViaAviso; at: number; superficies: readonly string[] }
+}
+
+/** Aviso de entrega en espera en este proceso; el store guarda una copia por si hay recarga. */
 export function avisoEnEspera(): string | undefined {
   return avisoPendiente
 }
 
-/** Al conectarse una superficie (session.attach) muestra el aviso de entrega que esperaba. */
-export function alConectarSuperficie($: DolarFlujo): void {
-  const texto = avisoPendiente
-  if (texto === undefined) return
+async function idSesion($: DolarFlujo): Promise<string | undefined> {
+  try {
+    return (await $.session.id()) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function leerAviso($: DolarFlujo): Promise<{ clave: string; registro?: RegistroAviso }> {
+  const clave = claveAvisoRelevo(await $.session.cwd())
+  const v = (await $.store.get(clave)) as RegistroAviso | undefined
+  const registro = v && typeof v === 'object' && Array.isArray(v.conexiones) ? v : undefined
+  return { clave, registro }
+}
+
+/** Anota el aviso de entrega: sale ya si hay superficie, o queda en espera (también en el store). */
+async function prepararAviso($: DolarFlujo, superficies: readonly string[]): Promise<void> {
+  const at = await $.clock.now()
+  const registro: RegistroAviso = { sesion: await idSesion($), at, conexiones: [] }
+  if (superficies.length > 0) {
+    aviso($, AVISO_CARGADO)
+    registro.mostrado = { via: 'inmediato', at, superficies }
+  } else {
+    avisoPendiente = AVISO_CARGADO
+    registro.texto = AVISO_CARGADO
+  }
+  try {
+    await $.store.set(claveAvisoRelevo(await $.session.cwd()), registro)
+  } catch {
+    // sin store el aviso sigue en la variable del módulo
+  }
+}
+
+/**
+ * Muestra el aviso en espera una sola vez: el de este proceso o, tras una recarga, el del store
+ * si es de esta sesión. `conexion` anota además la superficie que se acaba de conectar.
+ */
+async function mostrarEnEspera(
+  $: DolarFlujo,
+  via: Exclude<ViaAviso, 'inmediato'>,
+  conexion?: string,
+): Promise<void> {
+  let enMemoria = avisoPendiente
   avisoPendiente = undefined
-  aviso($, texto)
+  try {
+    const { clave, registro } = await leerAviso($)
+    const at = await $.clock.now()
+    let texto = enMemoria
+    if (registro && texto === undefined && registro.texto && !registro.mostrado) {
+      if (registro.sesion === (await idSesion($))) texto = registro.texto
+    }
+    if (texto !== undefined) {
+      aviso($, texto)
+      enMemoria = undefined
+    }
+    if (!registro || (conexion === undefined && texto === undefined)) return
+    const siguiente: RegistroAviso = { ...registro }
+    if (conexion !== undefined) {
+      siguiente.conexiones = [...registro.conexiones, { surface: conexion, at }].slice(-MAX_CONEXIONES)
+    }
+    if (texto !== undefined) {
+      let superficies: readonly string[] = []
+      try {
+        superficies = await $.session.surfaces()
+      } catch {
+        // sin dato
+      }
+      delete siguiente.texto
+      siguiente.mostrado = { via, at, superficies }
+    }
+    await $.store.set(clave, siguiente)
+  } catch {
+    // sin store: el aviso de este proceso sale igual
+    if (enMemoria !== undefined) aviso($, enMemoria)
+  }
+}
+
+/** Al conectarse una superficie (session.attach) muestra el aviso de entrega que esperaba. */
+export async function alConectarSuperficie($: DolarFlujo, surface = 'desconocida'): Promise<void> {
+  await mostrarEnEspera($, 'attach', surface)
+}
+
+/** Primer mensaje del usuario: por si `session.attach` no llegó, saca el aviso en espera. */
+export async function alEnviarPrompt($: DolarFlujo): Promise<void> {
+  if (avisoRevisado && avisoPendiente === undefined) return
+  avisoRevisado = true
+  await mostrarEnEspera($, 'prompt')
 }
 
 /** Por qué se entregó o no el relevo al empezar una sesión (se guarda para diagnosticar). */
@@ -491,9 +593,9 @@ export async function entregaPendiente(
       return undefined
     }
     motivo = 'entregado'
-    // Sin superficie (escritorio o VS Code al arrancar) el toast se perdería: espera a session.attach.
-    if (superficies.length > 0) aviso($, AVISO_CARGADO)
-    else avisoPendiente = AVISO_CARGADO
+    // Sin superficie (escritorio o VS Code al arrancar) el toast se perdería: espera a
+    // session.attach o al primer mensaje del usuario, lo que llegue antes.
+    await prepararAviso($, superficies)
     return marcoEntrega(pendiente.texto, pendiente.registro.at)
   } catch {
     motivo = 'error'
