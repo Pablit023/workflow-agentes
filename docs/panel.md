@@ -186,9 +186,9 @@ Ejemplo de texto, con un Planificador y un Programador que lanza un Tester:
 
 ```
 Ahora
-★ Director · opus · desde 10:02:11 · ↑12,3k ↓3,0k · ~$0,21
+★ Director · sonnet · desde 10:02:11 · ↑12,3k ↓3,0k · ~$0,21
 │ Añadir árbol de agentes al panel
-├─ ◆ Planificador · opus · desde 10:02:40 · ↑8,1k ↓1,2k · ~$0,05
+├─ ◆ Planificador · sonnet · desde 10:02:40 · ↑8,1k ↓1,2k · ~$0,05
 │    Diseñar el plan
 └─ λ Programador · sonnet · desde 10:05:02 · ↑20,4k ↓2,8k · ~$0,03
    │ Implementar paso 1
@@ -364,7 +364,7 @@ Si se aplicó un esfuerzo, se añade ` · high` (o el que sea). Por ejemplo: `�
 
 ### Limitación
 
-`MODELO_FRONTMATTER` en `hooks/modelos.ts` es una copia del frontmatter de `agents/*.md`. Lo usan el texto de los botones y la heurística de [Opus para poco](#opus-para-poco). Si cambias el `model` de un agente, cambia también esa constante. Si no, el texto del botón no coincidirá con el modelo real.
+`MODELO_FRONTMATTER` en `hooks/modelos.ts` es una copia del frontmatter de `agents/*.md`. Lo usan el texto de los botones y la heurística de [Opus para poco](#opus-para-poco). Si cambias el `model` de un agente, cambia también esa constante. Si no, el texto del botón no coincidirá con el modelo real. La CI lo comprueba con `scripts/comprobar-modelos.mjs` y falla si no coinciden.
 
 ## Alertas de coste
 
@@ -395,13 +395,13 @@ Es una estimación con los precios de `hooks/precios.ts`, la misma que muestra l
 Heurística que avisa cuando un agente usa Opus y el trabajo no lo pedía. Se evalúa al terminar el agente, con los tokens de salida reales. Esta es la regla exacta, copiada del comentario de `hooks/alertas.ts`:
 
 > Agente del plugin que no sea el director, en Opus y sin que el usuario lo eligiera en el panel.
-> - Si Opus viene del frontmatter del rol (revisor, planificador) y nadie lo pidió, es lo esperado: solo se avisa con salida < OPUS_SALIDA_MINIMA y encargo < OPUS_BRIEF_CORTO.
+> - Si Opus viene del frontmatter del rol (hoy solo el revisor) y nadie lo pidió, es lo esperado: solo se avisa con salida < OPUS_SALIDA_MINIMA y encargo < OPUS_BRIEF_CORTO.
 > - En el resto (Opus pedido explícitamente, o roles sin Opus de serie) se avisa con salida < OPUS_SALIDA_PEQUENA, o < OPUS_SALIDA_MEDIA con un encargo < OPUS_BRIEF_CORTO.
 
 En resumen:
 
 - No aplica al Director. Tampoco aplica si el usuario eligió Opus en el panel.
-- Para revisor y planificador, que traen Opus de serie, la regla es más estricta: solo avisa con salidas muy pequeñas.
+- Para el revisor, que trae Opus de serie (y cualquier rol al que se le ponga Opus en su frontmatter), la regla es más estricta: solo avisa con salidas muy pequeñas.
 - El aviso es un toast y una marca amarilla `· opus para poco`. El texto del toast tiene esta forma: `Revisor usa Opus para una tarea pequeña (850 tokens de salida): ¿basta Sonnet?`.
 
 | Constante | Valor | Uso |
@@ -409,7 +409,7 @@ En resumen:
 | `OPUS_SALIDA_PEQUENA` | 2000 | Salida por debajo de la cual Opus casi seguro sobra. |
 | `OPUS_SALIDA_MEDIA` | 5000 | Salida por debajo de la cual Opus sobra si el encargo era corto. |
 | `OPUS_BRIEF_CORTO` | 300 | Caracteres del encargo por debajo de los cuales es corto. |
-| `OPUS_SALIDA_MINIMA` | 800 | Salida por debajo de la cual sobra Opus en revisor y planificador, si el encargo era corto. |
+| `OPUS_SALIDA_MINIMA` | 800 | Salida por debajo de la cual sobra Opus en los roles que lo traen de serie (revisor), si el encargo era corto. |
 
 ### Dónde se cambian
 

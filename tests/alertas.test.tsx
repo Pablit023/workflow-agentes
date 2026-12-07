@@ -43,7 +43,8 @@ test('esOpusParaPoco: revisor con opus de serie solo avisa con salida mínima y 
   expect(esOpusParaPoco({ modelo: OPUS, tipo: REV, salida: 500, largoEncargo: 100 })).toBe(true)
   expect(esOpusParaPoco({ modelo: OPUS, tipo: REV, salida: 500, largoEncargo: 1000 })).toBe(false)
   expect(esOpusParaPoco({ modelo: OPUS, tipo: REV, salida: OPUS_SALIDA_MINIMA, largoEncargo: 100 })).toBe(false)
-  expect(esOpusParaPoco({ modelo: OPUS, tipo: 'workflow-agentes:planificador', salida: 1500, largoEncargo: 100 })).toBe(false)
+  // el planificador ya no trae opus de serie (sonnet): en opus rige la regla general
+  expect(esOpusParaPoco({ modelo: OPUS, tipo: 'workflow-agentes:planificador', salida: 1500, largoEncargo: 100 })).toBe(true)
   // opus pedido explícitamente: rige la regla general
   expect(esOpusParaPoco({ modelo: OPUS, tipo: REV, salida: 1500, origenModelo: 'pedido' })).toBe(true)
   // programador con opus pedido

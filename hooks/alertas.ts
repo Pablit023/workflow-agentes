@@ -39,7 +39,7 @@ export function subeAlerta(previa: NivelAlerta | undefined, usd: number): NivelA
 /**
  * Heurística de "Opus para poco": agente del plugin que no sea el director,
  * en Opus y sin que el usuario lo eligiera en el panel.
- * - Si Opus viene del frontmatter del rol (revisor, planificador) y nadie lo pidió,
+ * - Si Opus viene del frontmatter del rol (hoy solo el revisor) y nadie lo pidió,
  *   es lo esperado: solo se avisa con salida < OPUS_SALIDA_MINIMA y encargo < OPUS_BRIEF_CORTO.
  * - En el resto (Opus pedido explícitamente, o roles sin Opus de serie) se avisa con salida
  *   < OPUS_SALIDA_PEQUENA, o < OPUS_SALIDA_MEDIA con un encargo < OPUS_BRIEF_CORTO.

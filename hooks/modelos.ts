@@ -29,8 +29,8 @@ export type Esfuerzo = (typeof ESFUERZOS)[number]
 
 /** Modelo que cada rol trae en el frontmatter de agents/*.md. Si cambias el frontmatter de agents/*.md, cambia esto. */
 export const MODELO_FRONTMATTER: Record<Rol, Alias> = {
-  director: 'opus',
-  planificador: 'opus',
+  director: 'sonnet',
+  planificador: 'sonnet',
   revisor: 'opus',
   programador: 'sonnet',
   tester: 'sonnet',
