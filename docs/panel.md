@@ -310,6 +310,10 @@ Validar el formulario de alta…
 
 En desktop, VS Code y móvil no hay relevo automático ni `/clear`. El botón y `/relevo` guardan el relevo y avisan con la ruta, para que abras una sesión nueva o escribas `/clear` tú. El relevo se entrega al empezar esa sesión.
 
+En la app de escritorio y en VS Code, Claude Code arranca por el SDK y el panel se conecta después, así que al empezar la sesión `$.session.surfaces()` todavía está vacío. Para saber si hay una persona delante, la entrega mira también `CLAUDE_CODE_ENTRYPOINT` (`cli`, `claude-desktop` o `claude-vscode`) y `CLAUDE_CODE_SESSION_ATTENDED=1`. Un `claude -p` o un script del SDK no cumplen nada de eso y dejan el relevo pendiente para la siguiente sesión.
+
+Cada intento de entrega anota su resultado en el almacén, en `relevo-entrega:<hash>`: `{ motivo, source, superficies, entrada, at }`. El `motivo` es `entregado`, `sin-persona`, `sin-relevo`, `origen` (un `resume`, `compact` o `fork`), `caducado`, `ya-entregado` o `error`. Sirve para saber por qué no llegó un relevo.
+
 ### Si Claude no llama a la herramienta
 
 Si al terminar el turno no hubo llamada a `guardar_relevo`, el plugin guarda solo un respaldo `<proyecto>-<hash>-respaldo.md` con los datos del panel (rama, cambios, agentes). No hace `/clear`, no registra el respaldo para entregarlo y avisa de la ruta.

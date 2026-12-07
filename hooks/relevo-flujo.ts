@@ -11,11 +11,13 @@ import {
   agentesActivos,
   debeEntregar,
   debeRelevarAuto,
+  hayPersona,
   marcoEntrega,
   textoPeticion,
   validarContenido,
 } from './relevo'
 import {
+  claveDiagnosticoEntrega,
   claveUltimoRelevo,
   guardarRelevo,
   leerRelevoPendiente,
@@ -398,23 +400,85 @@ export async function evaluarRelevo($: DolarFlujo): Promise<void> {
   }
 }
 
+/** Por qué se entregó o no el relevo al empezar una sesión (se guarda para diagnosticar). */
+export type MotivoEntrega =
+  | 'entregado'
+  | 'sin-persona'
+  | 'sin-relevo'
+  | 'origen'
+  | 'caducado'
+  | 'ya-entregado'
+  | 'error'
+
+/** Punto de entrada y si la sesión está atendida (el motor exige nombres literales en env.get). */
+async function leerEntorno($: DolarFlujo): Promise<{ entrada?: string; atendida?: string }> {
+  const r: { entrada?: string; atendida?: string } = {}
+  try {
+    r.entrada = (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) || undefined
+  } catch {
+    // sin dato
+  }
+  try {
+    r.atendida = (await $.env.get('CLAUDE_CODE_SESSION_ATTENDED')) || undefined
+  } catch {
+    // sin dato
+  }
+  return r
+}
+
+/** Anota el resultado del intento de entrega en el store; nunca rompe la entrega. */
+async function anotarEntrega(
+  $: DolarFlujo,
+  datos: { motivo: MotivoEntrega; source: string; superficies: readonly string[]; entrada?: string },
+): Promise<void> {
+  try {
+    const at = await $.clock.now()
+    await $.store.set(claveDiagnosticoEntrega(await $.session.cwd()), { ...datos, at })
+  } catch {
+    // el diagnóstico es secundario
+  }
+}
+
 /** Entrega del relevo pendiente al empezar sesión; devuelve el texto con marco o `undefined`. */
 export async function entregaPendiente(
   $: DolarFlujo,
   source: string,
 ): Promise<string | undefined> {
+  let superficies: readonly string[] = []
+  let entrada: string | undefined
+  let motivo: MotivoEntrega = 'error'
   try {
-    const superficies = await $.session.surfaces()
-    if (superficies.length === 0) return undefined
+    superficies = await $.session.surfaces()
+    const entorno = await leerEntorno($)
+    entrada = entorno.entrada
+    const atendida = entorno.atendida
+    // En escritorio y VS Code `surfaces()` aún está vacío al empezar: no basta para descartar.
+    if (!hayPersona({ superficies, atendida, entrada })) {
+      motivo = 'sin-persona'
+      return undefined
+    }
     const pendiente = await leerRelevoPendiente($)
-    if (!pendiente) return undefined
+    if (!pendiente) {
+      motivo = 'sin-relevo'
+      return undefined
+    }
     const ahora = await $.clock.now()
-    if (!debeEntregar(pendiente.registro, ahora, source)) return undefined
+    if (!debeEntregar(pendiente.registro, ahora, source)) {
+      motivo = source === 'clear' || source === 'startup' ? 'caducado' : 'origen'
+      return undefined
+    }
     // Antes de entregar y con versión del store: solo una sesión consigue marcarlo.
-    if (!(await marcarEntregado($, pendiente.registro))) return undefined
+    if (!(await marcarEntregado($, pendiente.registro))) {
+      motivo = 'ya-entregado'
+      return undefined
+    }
+    motivo = 'entregado'
     aviso($, 'Relevo de la sesión anterior cargado')
     return marcoEntrega(pendiente.texto, pendiente.registro.at)
   } catch {
+    motivo = 'error'
     return undefined
+  } finally {
+    await anotarEntrega($, { motivo, source, superficies, entrada })
   }
 }
