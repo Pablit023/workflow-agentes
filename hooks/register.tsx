@@ -1041,9 +1041,21 @@ export const register: Register = on => {
         costeUsd: 0,
         precioAproximado: false,
       }
-      await update($, ejecuciones, lista =>
-        [...lista, ejecucion].slice(-MAX_HISTORIAL),
-      )
+      await update($, ejecuciones, lista => {
+        // Un agente reanudado conserva su id: se reutiliza su entrada (con los tokens y el
+        // coste ya acumulados) en vez de añadir otra, que haría sumar cada turno dos veces.
+        const previa = lista.find(una => una.id === ejecucion.id)
+        if (!previa) return [...lista, ejecucion].slice(-MAX_HISTORIAL)
+        const reanudada: EjecucionAgente = {
+          ...ejecucion,
+          tokens: previa.tokens,
+          costeUsd: previa.costeUsd,
+          precioAproximado: previa.precioAproximado,
+          ...(previa.alertaCoste ? { alertaCoste: previa.alertaCoste } : {}),
+          ...(previa.opusDeMas ? { opusDeMas: previa.opusDeMas } : {}),
+        }
+        return [...lista.filter(una => una.id !== ejecucion.id), reanudada].slice(-MAX_HISTORIAL)
+      })
       // El panel se abre solo la primera vez que trabaja un agente del workflow.
       if (e.subagentType.startsWith(PREFIJO)) {
         void $.ui.open({ id: PANEL, title: 'Equipo de agentes' })

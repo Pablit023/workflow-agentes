@@ -1,6 +1,6 @@
 {
   "name": "workflow-agentes",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Equipo de agentes coordinados por un Director, con panel en vivo de actividad, tokens y coste estimado.",
   "author": {
     "name": "Pablito",

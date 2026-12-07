@@ -31,6 +31,6 @@ stateDiagram-v2
 
 ## Por qué así
 
-- Reintentar el mismo arreglo una y otra vez gasta tokens sin avanzar: si un Programador en Sonnet no lo consigue en 2-3 intentos, suele ser que el enfoque está mal, y eso lo decide mejor el Planificador en Opus.
+- Reintentar el mismo arreglo una y otra vez gasta tokens sin avanzar: si un Programador en Sonnet no lo consigue en 2-3 intentos, suele ser que el enfoque está mal, y eso lo decide mejor el Planificador, que replanifica con la visión de conjunto.
 - La falta de información no se arregla programando: primero hay que saber, y luego replanificar con lo que se sabe.
 - El usuario solo entra cuando el equipo ya ha agotado sus opciones, y recibe una pregunta concreta, no un "no he podido".

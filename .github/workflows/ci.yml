@@ -39,3 +39,6 @@ jobs:
 
       - name: Ejecutar los tests del plugin
         run: claude plugin test .
+
+      - name: Comprobar que los modelos del panel coinciden con agents/*.md
+        run: node scripts/comprobar-modelos.mjs .

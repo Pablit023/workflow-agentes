@@ -5,6 +5,20 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.8] - 2026-12-07
+
+### Cambiado
+
+- Modo ligero del Director: se salta el Explorador y el Planificador cuando el encargo ya dice dónde y qué hacer, una sola pasada del Revisor salvo hallazgos graves y suite completa solo al final o ante cambios de riesgo (#41).
+- El Director continúa al mismo agente con SendMessage para corregir o seguir su trabajo, en vez de lanzar otro que empieza de cero (#42).
+- Modelos por defecto más baratos: Director y Planificador en Sonnet; Opus solo para el Revisor (#43).
+- Encargos con objetivo, rutas conocidas, qué no tocar y formato de respuesta breve, y trabajo en paralelo de los encargos independientes (#44, #45).
+- La CI comprueba que la tabla de modelos del panel (`MODELO_FRONTMATTER`) coincide con el `model:` de `agents/*.md` (`scripts/comprobar-modelos.mjs`) (#46).
+
+### Corregido
+
+- Un agente reanudado reutiliza su entrada del panel y ya no suma sus tokens y su coste dos veces (#40).
+
 ## [0.1.7] - 2026-12-07
 
 ### Añadido
@@ -86,6 +100,7 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - Nombre real del comando `/workflow-agentes:workflow` (#13, PR #14).
 
+[0.1.8]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.4...v0.1.5

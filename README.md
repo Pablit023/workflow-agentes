@@ -26,8 +26,8 @@ También puedes pedir en lenguaje natural "que lo haga el equipo de agentes" o l
 
 | Agente | Modelo | Rol |
 | --- | --- | --- |
-| Director | opus | Divide el trabajo, delega y enruta los fallos. |
-| Planificador | opus | Diseña el plan y replanifica. |
+| Director | sonnet | Divide el trabajo, delega y enruta los fallos. |
+| Planificador | sonnet | Diseña el plan y replanifica. |
 | Revisor | opus | Revisa el cambio terminado. No edita. |
 | Programador | sonnet | Implementa un paso y corrige errores. |
 | Tester | sonnet | Escribe y ejecuta tests. Solo toca tests. |
@@ -73,7 +73,7 @@ Uso · 12:41
 Contexto ━━━━━─────── 41% · 164,0k/400k
 
 Ahora
-★ Director · opus · desde 12:40:58 · ↑61,0k ↓5,4k · ~$0,32
+★ Director · sonnet · desde 12:40:58 · ↑61,0k ↓5,4k · ~$0,32
 │ Implementar validación del formulario
 └─ λ Programador · sonnet · desde 12:41:05 · ↑48,2k ↓3,1k · ~$0,05
      Implementar validación del formulario
