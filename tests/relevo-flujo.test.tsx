@@ -2,7 +2,9 @@ import { atom, read, update } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import {
   alCambiarEstado,
+  alConectarSuperficie,
   atenderHerramienta,
+  avisoEnEspera,
   entregaPendiente,
   evaluarRelevo,
   herramientaRelevo,
@@ -426,6 +428,53 @@ test('entregaPendiente: en la app de escritorio entrega aunque surfaces aún est
   expect(diagnostico(m)).toMatchObject({ motivo: 'entregado', entrada: 'claude-desktop' })
   expect(await entregaPendiente(m.$, 'startup')).toBeUndefined()
   expect(diagnostico(m)?.motivo).toBe('sin-relevo')
+})
+
+test('entregaPendiente: sin superficie el aviso espera a que se conecte una y sale una sola vez (#58)', async () => {
+  const m = flujo({ superficies: [], env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } })
+  await relevoGuardadoHace(m, HORA)
+  m.toasts.length = 0
+  await entregaPendiente(m.$, 'startup')
+  expect(m.toasts).toEqual([])
+  expect(avisoEnEspera()).toBe('Relevo de la sesión anterior cargado')
+  alConectarSuperficie(m.$)
+  expect(m.toasts).toEqual(['Relevo de la sesión anterior cargado'])
+  alConectarSuperficie(m.$)
+  expect(m.toasts).toHaveLength(1)
+  expect(avisoEnEspera()).toBeUndefined()
+})
+
+test('entregaPendiente: con terminal el aviso sale al momento y no queda nada en espera', async () => {
+  const m = flujo()
+  await relevoGuardadoHace(m, HORA)
+  m.toasts.length = 0
+  await entregaPendiente(m.$, 'clear')
+  expect(m.toasts).toEqual(['Relevo de la sesión anterior cargado'])
+  expect(avisoEnEspera()).toBeUndefined()
+})
+
+test('register real: session.attach muestra el aviso del relevo entregado sin superficie', async ($, on) => {
+  const clave = 'relevo:' + hashCorto(normalizarCwd(CWD))
+  const toasts: string[] = []
+  mock.clock(on, { now: AHORA })
+  mock.store(on, {
+    [clave]: { ruta: '/r.md', at: AHORA - HORA, entregado: false, completo: true, texto: 'Tarea Z pendiente' },
+  })
+  mock.env(on, { HOME: '/h', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' })
+  on('session.surfaces', () => ({ value: [] }) as never)
+  on('session.cwd', () => ({ value: CWD }) as never)
+  on('ui.toast', (_, e) => {
+    toasts.push(String((e as { text?: unknown }).text ?? e))
+    return { value: undefined } as never
+  })
+  on('classic.SessionStart', () => ({}) as never)
+  on('session.attach', (_, e) => ({ clientId: (e as { clientId: string }).clientId }) as never)
+
+  const r = await $.classic.SessionStart({ source: 'startup' })
+  expect(r.additionalContext![0]).toContain('Tarea Z pendiente')
+  expect(toasts.filter(t => t.includes('Relevo'))).toHaveLength(0)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' } as never)
+  expect(toasts.filter(t => t.includes('Relevo de la sesión anterior cargado'))).toHaveLength(1)
 })
 
 test('entregaPendiente: una sesión atendida sin superficie también recibe el relevo', async () => {

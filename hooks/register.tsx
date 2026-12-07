@@ -36,6 +36,7 @@ import {
   alCambiarEstado,
   asegurarHerramienta,
   atenderHerramienta,
+  alConectarSuperficie,
   entregaPendiente,
   evaluarRelevo,
   iniciarRelevo,
@@ -1221,6 +1222,17 @@ export const register: Register = (on, options) => {
     } catch {
       return resultado
     }
+  }).catch(($, e, next) => next(e))
+
+  // Escritorio y VS Code conectan su superficie después de SessionStart: ahí sale el aviso del relevo.
+  on('session.attach', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      alConectarSuperficie($)
+    } catch {
+      // el aviso es secundario
+    }
+    return r
   }).catch(($, e, next) => next(e))
 
   // Esfuerzo por rol: solo se toca `effort` (nunca `model`: agent.spawn lo trataría como explícito).
