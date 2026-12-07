@@ -2,7 +2,7 @@
 
 El panel aparece junto al chat de Claude Code la primera vez que trabaja un agente del workflow. También se abre con `/agentes`.
 
-Tiene siete secciones, de arriba abajo: **Uso**, **Ahora**, **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub**, **Modelos** y **Avisos**. **GitHub** y **Modelos** son bloques plegables.
+Tiene ocho secciones, de arriba abajo: **Uso**, **Ahora**, **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub**, **Tablero**, **Modelos** y **Avisos**. **GitHub**, **Tablero** y **Modelos** son bloques plegables.
 
 El panel muestra todos los subagentes de la sesión, no solo los del workflow.
 
@@ -10,13 +10,14 @@ El panel muestra todos los subagentes de la sesión, no solo los del workflow.
 
 Orden de las secciones y sus subsecciones:
 
-1. Uso (con el botón de relevo justo debajo).
+1. Uso (con el botón de relevo y el de informe justo debajo).
 2. Ahora.
 3. Historial.
 4. Tokens y coste.
 5. GitHub (plegable).
-6. Modelos (plegable, ver [Ajuste por rol](#ajuste-por-rol)).
-7. Avisos del equipo (fila fija al final).
+6. Tablero (plegable, ver [Tablero compartido](#tablero-compartido)).
+7. Modelos (plegable, ver [Ajuste por rol](#ajuste-por-rol)).
+8. Avisos del equipo (fila fija al final).
 
 ### Uso
 
@@ -24,7 +25,7 @@ La cabecera dice `Uso · HH:MM` con la hora del último repintado. Debajo hay un
 
 - **5 h** y **Semana**: el porcentaje del límite de cada ventana y cuánto falta para que reinicie (`reinicia en …`).
 - **Gasto**: solo aparece si la suscripción tiene límite de gasto.
-- **Contexto**: cuánto ocupa el contexto de la sesión sobre un límite de **400k tokens** (`LIMITE_CONTEXTO` en `hooks/uso.ts`, el mismo umbral de autocompactación), o sobre la ventana del modelo si es menor; con tokens usados y límite. Desde el 80 % añade `· relevo pronto`, y desde el 95 % `· relevo necesario` (ver [Relevo de sesión](#relevo-de-sesión)).
+- **Contexto**: cuánto ocupa el contexto de la sesión sobre un límite de **400k tokens** por defecto (ajuste `limiteContexto`, ver [Ajustes](#ajustes); conviene igualarlo al umbral de autocompactación), o sobre la ventana del modelo si es menor; con tokens usados y límite. Desde el 80 % (`umbralAvisoPct`) añade `· relevo pronto`, y desde el 95 % (`umbralRelevoPct`) `· relevo necesario` (ver [Relevo de sesión](#relevo-de-sesión)).
 
 Ejemplo:
 
@@ -43,6 +44,8 @@ La barra usa `━` para lo consumido y `─` para lo libre. El color depende del
 | Aviso | 80 % | Ámbar (tema `warning`) |
 | Crítico | 95 % | Rojo (tema `error`) |
 
+Los 80 % y 95 % son los de los límites de 5 h y de la semana, y no cambian. En la fila Contexto, los umbrales son `umbralAvisoPct` y `umbralRelevoPct` (ver [Ajustes](#ajustes)).
+
 Sin datos, la fila sale en gris:
 
 - Los límites solo existen con suscripción y tras la primera respuesta. Hasta entonces la fila dice `Límites · sin datos (solo con suscripción, tras la primera respuesta)`.
@@ -51,6 +54,8 @@ Sin datos, la fila sale en gris:
 La sección se refresca cada vez que Claude Code mide la sesión (evento `session.measure`). Mientras haya agentes activos, además, el panel se repinta cada minuto para que las horas y duraciones no se queden congeladas.
 
 Justo debajo de Uso aparece el botón **Relevo: resumir y empezar sesión limpia** (tecla `r`). Es primario cuando el contexto no es normal y secundario si no. Mientras el relevo está en marcha, el botón se cambia por `guardando relevo…` y, cuando se guarda, por `relevo guardado en <ruta>`. Detalle en [Relevo de sesión](#relevo-de-sesión).
+
+Debajo del de relevo está el botón **Informe: guardar historial en Markdown**. Ver [Informe del historial](#informe-del-historial).
 
 ### Ahora
 
@@ -115,7 +120,7 @@ Las marcas de coste y de Opus para poco (ver [Alertas de coste](#alertas-de-cost
 Un agente que el plugin cerró sin informe sale con `· sin informe` al final de su línea. El icono es el de su estado real: `■` si quedó detenido, y `✓` o `✗` si el motor dice que terminó o falló. El plugin lo cierra en cuanto pasa una de estas cosas:
 
 - El motor dice que ya terminó, o deja de listarlo, y han pasado 2 min desde su última señal (así da tiempo a que llegue el informe).
-- Pasan 30 minutos sin señales, si es un agente de Workflow (no sale en la lista del motor) o si el motor no responde.
+- Pasan 30 minutos sin señales (ajuste `inactividadFantasmasMin`, ver [Ajustes](#ajustes)), si es un agente de Workflow (no sale en la lista del motor) o si el motor no responde.
 - Se acaba la sesión o se empieza una nueva (`startup`, `resume`, `clear` o `fork`) con el agente todavía trabajando.
 
 Un cierre no se deshace: ninguna señal posterior vuelve a poner el agente en "trabajando". Si llega su informe más tarde, la línea pasa a su estado real y deja de llevar la marca.
@@ -259,17 +264,19 @@ Cuando el contexto se acerca al límite, el panel puede pedir a Claude un resume
 
 ### Avisos
 
+Los umbrales son `umbralAvisoPct` (80 % por defecto) y `umbralRelevoPct` (95 % por defecto). Si el de relevo no es mayor que el de aviso, la pareja vuelve a 80 y 95.
+
 | Contexto | Qué se ve |
 | --- | --- |
-| Desde el 80 % | Un toast, una vez por sesión, y `· relevo pronto` en la fila Contexto. El botón se resalta. |
-| Desde el 95 % | `· relevo necesario` en la fila Contexto. |
+| Desde `umbralAvisoPct` | Un toast, una vez por sesión, y `· relevo pronto` en la fila Contexto. El botón se resalta. |
+| Desde `umbralRelevoPct` | `· relevo necesario` en la fila Contexto. |
 
 Los avisos salen en todas las superficies. Lo que cambia entre superficies es el relevo automático.
 
 ### Cómo se lanza
 
 - **Manual**: el comando `/relevo` o el botón del panel (tecla `r`). Funciona en todas las superficies. Si hay un turno en marcha, avisa de que esperes a que termine y vuelvas a pulsar.
-- **Automático**: solo al 95 % o más, y solo si se cumplen todas estas condiciones:
+- **Automático**: solo al `umbralRelevoPct` o más (95 % por defecto), solo con `relevoAutomatico` activo, y solo si se cumplen todas estas condiciones:
   - la sesión está en el terminal, es interactiva y está en idle;
   - no hay ningún agente trabajando;
   - no se ha hecho ya un relevo automático en esta sesión;
@@ -350,6 +357,8 @@ Los agentes lanzados desde Workflow reciben el modelo pero no el esfuerzo, porqu
 
 La configuración es por usuario. Se guarda en el almacén del plugin, con la clave `modelos` (sin proyecto), bajo el directorio de configuración de Claude Code (`CLAUDE_CONFIG_DIR` o `~/.claude`). Así se comparte entre proyectos y sesiones. Si el guardado falla, sale un toast: `No se pudo guardar la configuración de modelos`.
 
+Esta configuración no es la de [Ajustes](#ajustes). Los ajustes de `/config` van en `userConfig` de `plugin.json`, y el modelo y el esfuerzo por rol van en el almacén, como se ha dicho.
+
 ### Qué se ve en Ahora
 
 Cada fila de **Ahora** muestra el modelo efectivo y de dónde sale:
@@ -372,10 +381,12 @@ El panel avisa cuando un agente cuesta mucho y cuando usa Opus para una tarea pe
 
 ### Umbrales
 
-| Constante | Valor | Marca en el panel | Color |
-| --- | --- | --- | --- |
-| `UMBRAL_COSTE_AVISO` | 1 $ | `· coste alto` | Amarillo (tema `warning`) |
-| `UMBRAL_COSTE_ALERTA` | 3 $ | `· coste muy alto` | Rojo (tema `error`) |
+| Constante (valor por defecto) | Ajuste | Valor | Marca en el panel | Color |
+| --- | --- | --- | --- | --- |
+| `UMBRAL_COSTE_AVISO` | `costeAvisoUsd` | 1 $ | `· coste alto` | Amarillo (tema `warning`) |
+| `UMBRAL_COSTE_ALERTA` | `costeAlertaUsd` | 3 $ | `· coste muy alto` | Rojo (tema `error`) |
+
+Los umbrales que se aplican son los del ajuste (ver [Ajustes](#ajustes)). Las constantes son los valores por defecto. La alerta debe ser mayor que el aviso: si no lo es, las dos vuelven a 1 $ y 3 $.
 
 ### Cómo se avisa
 
@@ -501,6 +512,104 @@ actualizado 12:41
 - Como mucho una lectura por minuto, contado desde el inicio de la última lectura. Si llega una petición antes de que pase ese minuto, o mientras hay una lectura en curso, no se lee de nuevo en el momento: se programa un único refresco diferido para cuando se cumpla el minuto.
 - No hay botón manual, y el panel nunca consulta GitHub al pintarse.
 
+## Tablero compartido
+
+El tablero es una lista de notas cortas que el equipo deja para los demás: decisiones, archivos tocados y avisos. Se ve en el bloque plegable **Tablero** del panel.
+
+### Herramienta
+
+La herramienta es `mcp__workflow-agentes__tablero`, con dos acciones:
+
+| Acción | Parámetros | Qué hace |
+| --- | --- | --- |
+| `escribir` | `texto` (obligatorio, máximo 500 caracteres) y `archivos` (hasta 10 rutas, opcional) | Añade una nota. |
+| `leer` | `n` (de 1 a 50, 10 por defecto) | Devuelve las últimas `n` notas. |
+
+Ejemplo de nota que deja un subagente:
+
+```
+accion: escribir
+texto: Cambio la validación del email en el formulario; el test de alta queda pendiente.
+archivos: ["src/forms/alta.ts", "tests/alta.test.ts"]
+```
+
+- Pueden usarla el Director y los subagentes. El autor de cada nota es el rol que la escribió (`director`, `tester`...). Un agente que el panel no reconoce aparece como `subagente`.
+- Las notas se guardan por proyecto, con la clave de store `tablero:<hash>`. Cada nota lleva la sesión en la que se escribió.
+- Límites: se guardan como máximo 50 notas (FIFO, la más antigua sale primero) y unos 30 KB en total. Las de más de 7 días se purgan.
+- Los caracteres `<` y `>` se cambian por `‹` y `›`, para que una nota no pueda imitar las etiquetas del bloque de contexto.
+
+### Panel
+
+La cabecera dice `Tablero (N) ▸` (`▾` cuando está abierto). Desplegado, muestra las últimas 5 notas, la más reciente primero. Sin notas dice `Sin notas todavía.`.
+
+### Aviso de colisión
+
+Si dos agentes activos editan el mismo archivo con `Edit` o `Write`, el plugin avisa:
+
+- con un toast del tipo `X y Y están editando …`, una sola vez por pareja de agentes y archivo;
+- con la marca `⚠ mismo archivo` en los dos nodos del árbol, mientras sigan trabajando.
+
+Reglas:
+
+- Las rutas se comparan sin distinguir mayúsculas y con las barras normalizadas.
+- Las ediciones del Director solo cuentan si son posteriores al inicio del subagente. Lo que el Director tocó antes de lanzarlo no es colisión.
+- No se vigilan `NotebookEdit` ni `MultiEdit`.
+
+## Contexto automático
+
+Al lanzarse un subagente del equipo (`workflow-agentes:*`) con la herramienta `Agent`, el plugin añade al final del prompt un bloque `<contexto-workflow-agentes>` con:
+
+- la carpeta de trabajo;
+- la rama, la del bloque GitHub del panel si ya se leyó;
+- hasta 5 notas del tablero relevantes. Primero van las que coinciden por ruta con los archivos del encargo, luego las de la misma sesión y luego las más recientes.
+
+El bloque ocupa 1200 caracteres como máximo y va marcado como contexto, no como instrucciones. No se añade en las reanudaciones (`resume`), porque ahí se ignoraría el cambio, ni a los agentes que no son del plugin.
+
+El encargo que muestra el panel sigue siendo el original: el largo y la primera línea se miden sin el bloque.
+
+## Ajustes
+
+Los ajustes del plugin se editan desde `/config`, sin tocar archivos. Están declarados en `userConfig` de `.claude-plugin/plugin.json`:
+
+| Ajuste | Título | Por defecto | Rango | Descripción |
+| --- | --- | --- | --- | --- |
+| `costeAvisoUsd` | Aviso de coste (USD) | 1 | 0,01 a 1000 | Coste estimado de un agente a partir del cual se muestra un aviso. |
+| `costeAlertaUsd` | Alerta de coste (USD) | 3 | 0,01 a 1000 | Coste estimado de un agente a partir del cual la alerta es grave. Debe ser mayor que el aviso. |
+| `limiteContexto` | Límite de contexto (tokens) | 400000 | 10000 a 10000000 | Tamaño de contexto sobre el que se calcula el porcentaje usado. Conviene igualarlo al umbral de autocompactación. |
+| `inactividadFantasmasMin` | Inactividad de agentes (minutos) | 30 | 1 a 1440 | Minutos sin señales de vida tras los que un agente en marcha se da por detenido. |
+| `relevoAutomatico` | Relevo automático | true | sí o no | Si está activo, al llegar al umbral de relevo se guarda el resumen y se empieza una sesión limpia (solo en terminal). El relevo manual funciona siempre. |
+| `umbralAvisoPct` | Aviso de contexto (%) | 80 | 1 a 100 | Porcentaje de contexto usado a partir del cual se avisa de que pronto conviene un relevo. |
+| `umbralRelevoPct` | Umbral de relevo (%) | 95 | 1 a 100 | Porcentaje de contexto usado a partir del cual se lanza el relevo automático. Debe ser mayor que el aviso. |
+
+Reglas:
+
+- Al cambiar un ajuste, el plugin se recarga y el nuevo valor vale en el siguiente cálculo.
+- Un valor no válido (tipo incorrecto, `NaN`, infinito o fuera de rango) vuelve al por defecto, solo en esa clave.
+- Las parejas incoherentes vuelven a sus valores por defecto. Si `costeAlertaUsd` no es mayor que `costeAvisoUsd`, las dos pasan a 1 y 3. Si `umbralRelevoPct` no es mayor que `umbralAvisoPct`, las dos pasan a 80 y 95. Una pareja incoherente no afecta a la otra.
+- Los umbrales de contexto solo afectan a la fila Contexto y al relevo. Los límites de 5 h y de la semana siguen en 80 % y 95 %.
+- Con `relevoAutomatico` en `false`, el relevo automático no se lanza, pero el manual sigue funcionando.
+
+Los valores por defecto están en `AJUSTES_POR_DEFECTO` de `hooks/ajustes.ts`. La CI comprueba con `scripts/comprobar-modelos.mjs` que coinciden con `userConfig`.
+
+## Informe del historial
+
+El comando `/agentes-informe`, o el botón **Informe: guardar historial en Markdown** del panel, escribe el historial de agentes de la sesión en un archivo Markdown:
+
+```
+<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes/informes/<proyecto>-AAAA-MM-DD-HHmmss.md
+```
+
+El nombre del proyecto se toma de la carpeta, con los espacios, acentos y barras saneados.
+
+El informe tiene:
+
+- una fila por ejecución, con agente, tarea, modelo (y esfuerzo si lo hay), duración, tokens, coste y estado;
+- los totales por estado, y los tokens y el coste de los subagentes;
+- el coste de la sesión, con `≈` si es aproximado y `(parcial)` si hay agentes con precio desconocido;
+- el ahorro estimado frente a Opus (ver [Ahorro estimado](#ahorro-estimado)).
+
+Un coste aproximado lleva `≈` en su fila. Si no hay ejecuciones, el informe se guarda igual, sin tabla. Si no se puede escribir, sale un toast de error y el panel sigue funcionando. Cuando se guarda, la ruta sale en un toast.
+
 ## Avisos y sonido
 
 El panel avisa cuando el equipo necesita a la persona, para que no haya que estar mirando el panel.
@@ -565,6 +674,10 @@ El panel está en `hooks/register.tsx`, con la lógica repartida en módulos. Lo
 | `hooks/relevo.ts` | Relevo de sesión, lógica pura: resumen, marco de entrega, guardas y avisos. |
 | `hooks/relevo-motor.ts` | Relevo de sesión, E/S: escribe el `.md`, el registro del almacén y el estado de git. |
 | `hooks/relevo-flujo.ts` | Relevo de sesión, orquestación: herramienta, `/relevo`, `/clear`, aviso automático y entrega. |
+| `hooks/ajustes.ts` | Ajustes de `/config`, lógica pura: valores por defecto (`AJUSTES_POR_DEFECTO`), validación, parejas incoherentes y lectura de la configuración. |
+| `hooks/tablero.ts` | Tablero, lógica pura: validación de notas, FIFO, tamaño, notas relevantes, bloque de contexto y detección de colisiones. |
+| `hooks/tablero-motor.ts` | Tablero, E/S: store `tablero:<hash>`, la herramienta y el contexto que se añade al lanzar un subagente. |
+| `hooks/informe.ts` | Informe del historial, lógica pura: nombre del archivo, tabla, totales y coste de la sesión. |
 
 Los tests están en `tests/`:
 
@@ -593,5 +706,8 @@ Los tests están en `tests/`:
 - `github.test.tsx`: lógica pura de GitHub: parseo de `git status` y de `gh pr view`, checks, cabecera y líneas.
 - `github-motor.test.tsx`: E/S de GitHub con procesos simulados: binarios de Windows y de Linux, sesión, PR inexistente, HEAD separado y JSON roto.
 - `github-panel.test.tsx`: sección GitHub en el panel: cabecera, desplegado, refresco con tope de un minuto y mensajes de error.
+- `ajustes.test.tsx`: valores por defecto, validación y rangos, parejas incoherentes, `fijarAjustes`, y que los umbrales, el límite de contexto y la inactividad siguen los ajustes en el panel.
+- `tablero.test.tsx`: notas (validación, límites, FIFO, tamaño), notas relevantes, bloque de contexto (incluido el caso de una nota hostil), colisiones, la herramienta y la sección Tablero del panel.
+- `informe.test.tsx`: nombre del archivo, tabla y totales del informe, coste aproximado y de sesión, `/agentes-informe` y el botón del panel.
 
 Los tests de GitHub no usan `git` ni `gh` reales: el proceso está simulado.

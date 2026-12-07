@@ -32,6 +32,17 @@ Claude Code deja los tipos de su API en `.claude-plugin/types/` la primera vez q
 npx -p typescript@5 tsc -p .
 ```
 
+## Scripts de `scripts/`
+
+- `node scripts/comprobar-modelos.mjs`: comprueba que la tabla de modelos del panel (`MODELO_FRONTMATTER`) coincide con el `model:` de `agents/*.md`, y que los valores por defecto de `userConfig` en `.claude-plugin/plugin.json` coinciden con `AJUSTES_POR_DEFECTO` de `hooks/ajustes.ts`. Sale con error si algo no cuadra. Lo ejecuta la CI.
+- `node scripts/generar-imagenes.mjs`: regenera `docs/images/arbol.svg` y `docs/images/personajes.svg` a partir de `personajeSvg` de `hooks/dibujo.ts`, así que las imágenes del README salen del mismo código que el panel. Necesita Node 22.6 o superior. En Node 22.6 a 23.5 hay que añadir `--experimental-strip-types`:
+
+```
+node --experimental-strip-types scripts/generar-imagenes.mjs
+```
+
+Si cambias un muñequito, vuelve a generar las imágenes y revisa el diff de `docs/images/`.
+
 ## Probar el workflow de verdad
 
 1. Carga el plugin con `--plugin-dir`.

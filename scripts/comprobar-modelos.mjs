@@ -1,7 +1,8 @@
 // Comprueba que MODELO_FRONTMATTER (hooks/modelos.ts) coincide con el `model:` de agents/*.md.
 // Lo ejecuta la CI; los tests del plugin no pueden leer archivos del repo.
 import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const raiz = process.argv[2] ?? '.'
 const fuente = readFileSync(join(raiz, 'hooks', 'modelos.ts'), 'utf8')
@@ -30,6 +31,42 @@ for (const rol of Object.keys(tabla)) {
 
 if (errores.length) {
   console.error('Modelos desincronizados:\n- ' + errores.join('\n- '))
-  process.exit(1)
+} else {
+  console.log(`Modelos sincronizados (${vistos.size} roles).`)
 }
-console.log(`Modelos sincronizados (${vistos.size} roles).`)
+
+// userConfig de plugin.json frente a AJUSTES_POR_DEFECTO (hooks/ajustes.ts).
+const erroresAjustes = []
+const CLAVES = [
+  'costeAvisoUsd',
+  'costeAlertaUsd',
+  'limiteContexto',
+  'inactividadFantasmasMin',
+  'relevoAutomatico',
+  'umbralAvisoPct',
+  'umbralRelevoPct',
+]
+try {
+  const { AJUSTES_POR_DEFECTO } = await import(pathToFileURL(resolve(raiz, 'hooks', 'ajustes.ts')).href)
+  const plugin = JSON.parse(readFileSync(join(raiz, '.claude-plugin', 'plugin.json'), 'utf8'))
+  const config = plugin.userConfig ?? {}
+  for (const clave of CLAVES) {
+    if (!(clave in config)) erroresAjustes.push(`plugin.json: falta userConfig.${clave}`)
+    else if (config[clave].default !== AJUSTES_POR_DEFECTO[clave])
+      erroresAjustes.push(
+        `userConfig.${clave}.default es ${JSON.stringify(config[clave].default)} pero AJUSTES_POR_DEFECTO dice ${JSON.stringify(AJUSTES_POR_DEFECTO[clave])}`,
+      )
+  }
+  for (const clave of Object.keys(config)) {
+    if (!CLAVES.includes(clave)) erroresAjustes.push(`plugin.json: userConfig.${clave} no es un ajuste conocido`)
+  }
+} catch (error) {
+  erroresAjustes.push(`no se pudo comprobar userConfig: ${error instanceof Error ? error.message : error}`)
+}
+if (erroresAjustes.length) {
+  console.error('Ajustes desincronizados:\n- ' + erroresAjustes.join('\n- '))
+} else {
+  console.log(`Ajustes sincronizados (${CLAVES.length} claves).`)
+}
+
+if (errores.length || erroresAjustes.length) process.exit(1)

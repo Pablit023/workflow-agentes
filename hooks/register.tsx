@@ -3,6 +3,7 @@ import type {
   AgentInfo,
   AgentStatus,
   BoxProps,
+  CoreEngineInterface,
   ElementConstructor,
   Register,
   StateDollar,
@@ -15,6 +16,7 @@ import type {
 import type { EjecucionAgente, EstadoAgente } from '../types'
 import { figuraTexto, rolDe } from './caras'
 import { COLOR_SVG, GRIS_SVG, VIOLETA, altPersonaje, personajeSvg } from './dibujo'
+import { ajustesActuales, fijarAjustes, leerAjustes } from './ajustes'
 import { DESPEDIDA_MS, SOBRE_MS, cerrarFantasmas, faseAgente, transcurrido } from './fases'
 import type { Fase } from './fases'
 import {
@@ -63,6 +65,20 @@ import { COLOR_NIVEL, barra, filasUso, horaCorta } from './uso'
 import { cabeceraGithub, esperaRefresco, lineasGithub } from './github'
 import { leerEstadoGithub, olvidarGh } from './github-motor'
 import type { DolarGithub } from './github-motor'
+import type { DolarTablero } from './tablero-motor'
+import { asegurarTablero, atenderTablero, leerNotas, limpiarTablero, sesionActual } from './tablero-motor'
+import {
+  AUTOR_DIRECTOR,
+  bloqueContexto,
+  detectarColision,
+  horaNota,
+  normalizarRuta,
+  notasRelevantes,
+} from './tablero'
+import type { MapaEdiciones, Nota } from './tablero'
+import { recortar } from './relevo'
+import { informeMarkdown, nombreInforme, proyectoDe } from './informe'
+import { carpetaPlugin } from './relevo-motor'
 
 const PANEL = 'workflow-agentes'
 const PREFIJO = 'workflow-agentes:'
@@ -109,6 +125,19 @@ const github = atom(
 
 // Si la sección de GitHub del panel está desplegada.
 const githubAbierto = atom({ plugin: 'workflow-agentes', key: 'githubAbierto' } as const, false)
+
+// Últimas notas del tablero compartido (la copia persistente vive en $.store); las lee el panel.
+const tablero = atom(
+  { plugin: 'workflow-agentes', key: 'tablero' } as const,
+  [],
+  { shape: 'tablero-1' },
+)
+
+// Si la sección del tablero del panel está desplegada.
+const tableroAbierto = atom({ plugin: 'workflow-agentes', key: 'tableroAbierto' } as const, false)
+
+// Agentes que editan un archivo que otro agente activo también editó (marca ⚠ en el árbol).
+const colisiones = atom({ plugin: 'workflow-agentes', key: 'colisiones' } as const, [])
 
 // Contador que se incrementa para que el panel se repinte (timers y medidas de sesión).
 const pulso = atom({ plugin: 'workflow-agentes', key: 'pulso' } as const, 0)
@@ -243,14 +272,18 @@ async function marcarActividad($: Dolar, id: string): Promise<void> {
  * Cierra como "sin informe" los agentes que siguen 'trabajando' pero sin señales
  * (o todos, con `todos`). Nunca lanza: un fallo aquí no debe romper un hook.
  */
+function inactividadMs(): number {
+  return ajustesActuales().inactividadFantasmasMin * 60_000
+}
+
 async function barrerFantasmas($: Dolar, todos = false): Promise<void> {
   try {
     const lista = await read($, ejecuciones)
     if (!lista.some(una => una.estado === 'trabajando')) return
     const ahora = await $.clock.now()
     const estados = todos ? undefined : await estadosMotor($)
-    if (cerrarFantasmas(lista, ahora, todos, estados) === undefined) return
-    await update($, ejecuciones, l => cerrarFantasmas(l, ahora, todos, estados) ?? l)
+    if (cerrarFantasmas(lista, ahora, todos, estados, inactividadMs()) === undefined) return
+    await update($, ejecuciones, l => cerrarFantasmas(l, ahora, todos, estados, inactividadMs()) ?? l)
     pulsar($)
   } catch {
     // sin barrido el panel sigue funcionando
@@ -528,7 +561,7 @@ async function alertaEnVivo($: Dolar, id: string, usage: (Parameters<typeof cost
       if (una.id !== id || una.estado !== 'trabajando') return una
       encontrada = true
       cambio.total = una.costeUsd + enVivo
-      cambio.nivel = subeAlerta(una.alertaCoste, cambio.total)
+      cambio.nivel = subeAlerta(una.alertaCoste, cambio.total, ajustesActuales().costeAvisoUsd, ajustesActuales().costeAlertaUsd)
       cambio.nombre = nombreAgente(una.tipo)
       return cambio.nivel ? { ...una, alertaCoste: cambio.nivel } : una
     }),
@@ -881,14 +914,177 @@ const ESTADO_INFORME: Record<'completed' | 'failed' | 'stopped', EstadoAgente> =
   stopped: 'detenido',
 }
 
+// --- Tablero compartido -------------------------------------------------------------------------
+
+/** Copia de las últimas notas en el átomo, para el panel. Nunca lanza. */
+async function cargarTablero($: Dolar & DolarTablero): Promise<void> {
+  try {
+    const notas = (await leerNotas($)).slice(-5)
+    await update($, tablero, () => notas)
+  } catch {
+    // el panel solo pierde las notas
+  }
+}
+
+/**
+ * Rama actual, de la copia del estado de GitHub que ya mantiene el panel (no lanza git en cada
+ * encargo). Sin lectura todavía, o sin rama (HEAD separado, sin git), se omite.
+ */
+async function ramaActual($: Dolar): Promise<string | undefined> {
+  try {
+    return (await read($, github))?.rama || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Encargo + bloque de contexto (carpeta, rama y notas relevantes). Si algo falla, el encargo tal cual. */
+async function conContexto($: Dolar & DolarGithub & DolarTablero, prompt: string): Promise<string> {
+  try {
+    const cwd = await $.session.cwd()
+    const rama = await ramaActual($)
+    const notas = notasRelevantes(await leerNotas($), prompt, 5, await sesionActual($))
+    const carpeta = cwd.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || cwd
+    return `${prompt}\n\n${bloqueContexto({ carpeta, rama, notas })}`
+  } catch {
+    return prompt
+  }
+}
+
+/** Ediciones por archivo en esta sesión (solo en memoria) y avisos ya dados (pareja + archivo). */
+const edicionesPorArchivo: MapaEdiciones = new Map()
+const colisionesAvisadas = new Set<string>()
+const MAX_AVISADAS = 200
+/** Hora de la última edición por archivo (normalizado) y agente. */
+const horasEdicion = new Map<string, number>()
+/** Una edición del Director sin inicio de subagente con el que compararla solo cuenta si es así de reciente. */
+const VENTANA_DIRECTOR_MS = 10 * 60 * 1000
+
+/** Vacía los mapas de ediciones y el átomo de colisiones (inicio y fin de sesión). */
+async function reiniciarColisiones($: Dolar): Promise<void> {
+  edicionesPorArchivo.clear()
+  colisionesAvisadas.clear()
+  horasEdicion.clear()
+  try {
+    await update($, colisiones, () => [])
+  } catch {
+    // sin marcas el árbol sigue funcionando
+  }
+}
+
+/** Deja en `colisiones` solo los agentes que siguen trabajando; el Director solo mientras quede otro. */
+async function podarColisiones($: Dolar): Promise<void> {
+  try {
+    const vivos = new Set((await read($, ejecuciones)).filter(una => una.estado === 'trabajando').map(una => una.id))
+    await update($, colisiones, previas => {
+      const agentes = previas.filter(id => id !== AUTOR_DIRECTOR && vivos.has(id))
+      return agentes.length > 0 && previas.includes(AUTOR_DIRECTOR) ? [AUTOR_DIRECTOR, ...agentes] : agentes
+    })
+  } catch {
+    // la marca caduca en el siguiente evento
+  }
+}
+
+/** Registra una edición de Edit/Write y avisa si otro agente activo ya había editado el archivo. */
+async function registrarEdicion($: Dolar, agentId: string | undefined, archivo: unknown): Promise<void> {
+  if (typeof archivo !== 'string' || archivo === '') return
+  const yo = agentId ?? AUTOR_DIRECTOR
+  const lista = await read($, ejecuciones)
+  const activos = new Set<string>([AUTOR_DIRECTOR, ...lista.filter(una => una.estado === 'trabajando').map(una => una.id)])
+  const ahora = await $.clock.now()
+  const rutaNorm = normalizarRuta(archivo)
+  const previosDetectados = detectarColision(edicionesPorArchivo, yo, archivo, activos)
+  horasEdicion.delete(`${rutaNorm}|${yo}`)
+  horasEdicion.set(`${rutaNorm}|${yo}`, ahora)
+  while (horasEdicion.size > 1000) {
+    const vieja = horasEdicion.keys().next().value
+    if (vieja === undefined) break
+    horasEdicion.delete(vieja)
+  }
+  const inicioYo = lista.find(una => una.id === yo)?.inicio
+  const otros = previosDetectados.filter(otro => {
+    if (otro !== AUTOR_DIRECTOR) return true
+    const cuando = horasEdicion.get(`${rutaNorm}|${otro}`)
+    if (cuando === undefined) return false
+    return inicioYo !== undefined ? cuando >= inicioYo : ahora - cuando <= VENTANA_DIRECTOR_MS
+  })
+  if (otros.length === 0) return
+  const nombre = (id: string) => {
+    const tipo = lista.find(una => una.id === id)?.tipo
+    return id === AUTOR_DIRECTOR || !tipo ? 'Director' : nombreAgente(tipo)
+  }
+  const nuevos: string[] = []
+  for (const otro of otros) {
+    const par = [yo, otro].sort().join('|') + '|' + archivo.toLowerCase().replace(/\\/g, '/')
+    if (colisionesAvisadas.has(par)) continue
+    colisionesAvisadas.add(par)
+    while (colisionesAvisadas.size > MAX_AVISADAS) {
+      const vieja = colisionesAvisadas.values().next().value
+      if (vieja === undefined) break
+      colisionesAvisadas.delete(vieja)
+    }
+    nuevos.push(otro)
+    avisar($, `${nombre(yo)} y ${nombre(otro)} están editando ${recortar(archivo, 70)}`)
+  }
+  if (nuevos.length === 0) return
+  const marcados = [yo, ...nuevos]
+  await update($, colisiones, previas => [...new Set([...previas, ...marcados])].slice(-50))
+  pulsar($)
+}
+
 export { iniciarRelevo }
+
+// --- Informe exportable -------------------------------------------------------------------------
+
+/** Escribe el informe del historial en `<config>/workflow-agentes/informes/`; nunca lanza. */
+async function exportarInforme(
+  $: Dolar & Pick<CoreEngineInterface, 'env' | 'fs' | 'session'>,
+): Promise<{ ok: true; ruta: string } | { ok: false; error: string }> {
+  try {
+    const lista = await read($, ejecuciones)
+    const ahora = await $.clock.now()
+    const fecha = new Date(ahora)
+    const proyecto = proyectoDe(await $.session.cwd())
+    let costeSesion: number | undefined
+    let costeSesionParcial = false
+    try {
+      const c = (await $.session.usage()).cost
+      const usd = c?.usd
+      if (typeof usd === 'number' && Number.isFinite(usd)) {
+        costeSesion = usd
+        costeSesionParcial = c?.hasUnknownPrice === true
+      }
+    } catch {
+      // sin coste de sesión el informe sigue
+    }
+    const texto = informeMarkdown({
+      proyecto,
+      fecha,
+      ejecuciones: lista,
+      ahorro: ahorroFrenteAOpus(lista),
+      costeSesion,
+      costeSesionParcial,
+      ahora,
+    })
+    const ruta = `${await carpetaPlugin($)}/informes/${nombreInforme(proyecto, fecha)}`
+    await $.fs.write(ruta, texto)
+    avisar($, `Informe guardado en ${ruta}`)
+    return { ok: true, ruta }
+  } catch (error) {
+    const motivo = error instanceof Error ? error.message : String(error)
+    avisar($, `No se pudo guardar el informe: ${motivo}`)
+    return { ok: false, error: motivo }
+  }
+}
 
 // Copia del literal que lleva el hook tool.call (el validador solo lee literales, no constantes).
 // Un test comprueba que coincide con NOMBRE_HERRAMIENTA.
 export const HERRAMIENTA_TOOL_CALL = 'mcp__workflow-agentes__guardar_relevo'
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  fijarAjustes(leerAjustes(options))
   on('session.start', async ($, e, next) => {
+    await reiniciarColisiones($)
     await $.command.register({
       name: 'agentes',
       description: 'Abre el panel del equipo de agentes (actividad e historial)',
@@ -901,7 +1097,18 @@ export const register: Register = on => {
     } catch {
       // sin /relevo el panel y el resto siguen funcionando
     }
+    try {
+      await $.command.register({
+        name: 'agentes-informe',
+        description: 'Guarda el historial de agentes como informe Markdown',
+      })
+    } catch {
+      // sin /agentes-informe el botón del panel sigue funcionando
+    }
     await asegurarHerramienta($)
+    await asegurarTablero($).catch(() => {})
+    await limpiarTablero($)
+    await cargarTablero($)
     await reiniciarSiAtascada($) // una fase que quedó a medias antes de una recarga
     try {
       // Solo los inactivos: session.start salta también en recargas con agentes vivos.
@@ -921,6 +1128,7 @@ export const register: Register = on => {
     await $.ui.open({ id: PANEL, title: 'Equipo de agentes' })
     await leerConfig($).catch(() => {})
     await leerAvisos($).catch(() => {})
+    await cargarTablero($)
     void refrescarGithub($)
 
     return { text: 'Panel de agentes abierto.' }
@@ -932,6 +1140,12 @@ export const register: Register = on => {
     return { text: 'Pidiendo a Claude el resumen de relevo…' }
   })
 
+  on('command.run', { command: 'agentes-informe' }, async $ => {
+    const r = await exportarInforme($)
+
+    return { text: r.ok ? `Informe guardado en ${r.ruta}` : `No se pudo guardar el informe: ${r.error}` }
+  })
+
   // Herramienta propia: Claude entrega aquí el resumen del relevo.
   on('tool.call', { tool: 'mcp__workflow-agentes__guardar_relevo' }, async ($, e, next) => {
     try {
@@ -939,6 +1153,43 @@ export const register: Register = on => {
       if (r) return r
     } catch {
       // ante cualquier fallo, la llamada sigue su camino normal
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Herramienta propia: notas compartidas entre el Director y los subagentes (también desde subagentes).
+  on('tool.call', { tool: 'mcp__workflow-agentes__tablero' }, async ($, e, next) => {
+    try {
+      const r = await atenderTablero($, e, async agentId => {
+        const tipo = (await read($, ejecuciones)).find(una => una.id === agentId)?.tipo
+        return tipo ? rolDe(tipo) : 'subagente'
+      })
+      if (r) {
+        const notas = r.notas
+        if (notas) await update($, tablero, () => notas.slice(-5)).catch(() => {})
+        return r.respuesta
+      }
+    } catch {
+      // ante cualquier fallo, la llamada sigue su camino normal
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Dos agentes activos editando el mismo archivo: aviso y marca en el árbol.
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
+    try {
+      await registrarEdicion($, e.agentId, e.file_path)
+    } catch {
+      // el aviso nunca bloquea la edición
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => {
+    try {
+      await registrarEdicion($, e.agentId, e.file_path)
+    } catch {
+      // el aviso nunca bloquea la escritura
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1009,7 +1260,13 @@ export const register: Register = on => {
     const d = config
       ? decidirModelo({ config, tipo: e.subagentType, pedido: e.model, fork: e.fork, resume: !!e.resume })
       : {}
-    const lanzado = await next(d.model ? { ...e, model: d.model } : e)
+    // Contexto del tablero solo para agentes del plugin y nunca al reanudar (se ignoraría el cambio).
+    // El panel y el coste siguen midiendo e.prompt, el encargo original del Director.
+    let salida = d.model ? { ...e, model: d.model } : e
+    if (e.subagentType.startsWith(PREFIJO) && !e.resume && typeof e.prompt === 'string') {
+      salida = { ...salida, prompt: await conContexto($, e.prompt) }
+    }
+    const lanzado = await next(salida)
     // Solo el esfuerzo que tool.call dejó anotado: sin él no se muestra ninguno.
     const esfuerzo = pendiente?.esfuerzo
     const origenEsfuerzo = pendiente?.origen
@@ -1089,6 +1346,7 @@ export const register: Register = on => {
       ),
     )
 
+    await podarColisiones($)
     repintarEn($, DESPEDIDA_MS)
     armarReloj($, await hayActividad($))
 
@@ -1115,6 +1373,7 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     reiniciarTemporizadores()
     reiniciarAlFinalizarSesion() // conserva enfriamiento, herramienta y una limpieza en curso
+    await reiniciarColisiones($)
     const r = await next(e)
     // 'unload': solo se desactiva el plugin y los agentes siguen vivos, no se barre.
     if (e.reason !== 'unload') {
@@ -1190,7 +1449,7 @@ export const register: Register = on => {
           if (!uso) return base
           const nuevoCoste = una.costeUsd + (coste?.usd ?? 0)
           const salida = una.tokens.salida + uso.output_tokens
-          cambio.nivel = subeAlerta(una.alertaCoste, nuevoCoste)
+          cambio.nivel = subeAlerta(una.alertaCoste, nuevoCoste, ajustesActuales().costeAvisoUsd, ajustesActuales().costeAlertaUsd)
           if (!una.opusDeMas) {
             cambio.opus = esOpusParaPoco({
               modelo: una.modelo ?? uso.model,
@@ -1221,6 +1480,7 @@ export const register: Register = on => {
       if (cambio.nivel) avisar($, textoAlertaCoste(cambio.nombre, cambio.usd, cambio.nivel))
       if (cambio.opus) avisar($, textoOpusParaPoco(cambio.nombre, cambio.salida))
       if (cierraWorkflow) {
+        await podarColisiones($)
         repintarEn($, DESPEDIDA_MS)
         armarReloj($, await hayActividad($))
       }
@@ -1247,7 +1507,7 @@ export const register: Register = on => {
     const ahorro = ahorroFrenteAOpus(lista)
     const medida = await $.session.usage()
     const sesion = medida.cost
-    const uso = filasUso(medida, ahora)
+    const uso = filasUso(medida, ahora, ajustesActuales())
     const { fase, ruta } = await read($, relevo) // solo lectura: render nunca escribe estado
     const filaContexto = uso.find(f => f.etiqueta === 'Contexto')
     const nivelContexto = filaContexto?.nivel ?? 'normal'
@@ -1258,10 +1518,13 @@ export const register: Register = on => {
     const githubDesplegado = await read($, githubAbierto)
     const lineasGh = githubDesplegado && estadoGithub ? lineasGithub(estadoGithub) : []
     const nCambiados = cambiados(config)
+    const notasTablero: Nota[] = (await read($, tablero)).slice(-5).reverse()
+    const tableroDesplegado = await read($, tableroAbierto)
+    const enColision = await read($, colisiones)
     const filas = Math.max(
       3,
       (e.viewport?.rows ?? 30) -
-        14 -
+        16 -
         (uso.length + 2) -
         2 -
         1 -
@@ -1270,6 +1533,7 @@ export const register: Register = on => {
         (ahorro ? 1 : 0) -
         (abierto ? ROLES.length + 4 : 2) -
         (githubDesplegado ? lineasGh.length + 2 : 2) -
+        (tableroDesplegado ? Math.max(1, notasTablero.length) + 2 : 2) -
         2,
     )
 
@@ -1314,6 +1578,18 @@ export const register: Register = on => {
             {fase === 'guardado' ? `relevo guardado en ${ruta ?? '(sin ruta)'}` : 'guardando relevo…'}
           </Text>
         )}
+
+        <Box key="informe" flexDirection="row">
+          <Button
+            key="informe-boton"
+            variant="secondary"
+            onPress={() => {
+              void exportarInforme($)
+            }}
+          >
+            Informe: guardar historial en Markdown
+          </Button>
+        </Box>
 
         <Box flexDirection="column">
           <Text bold>Ahora</Text>
@@ -1373,6 +1649,13 @@ export const register: Register = on => {
                       {m.texto}
                     </Text>
                   ))}
+                {director &&
+                  enColision.includes(AUTOR_DIRECTOR) &&
+                  lista.some(una => una.estado === 'trabajando' && enColision.includes(una.id)) && (
+                  <Text key="raiz-colision" color="warning">
+                    {' ⚠ mismo archivo'}
+                  </Text>
+                )}
                 {!director && arbol.directorReciente && arbol.directorFase === 'preguntando' && (
                   <Text color={VIOLETA}>{` · pregunta: ${arbol.directorReciente.pregunta ?? ''}`}</Text>
                 )}
@@ -1437,6 +1720,11 @@ export const register: Register = on => {
                           {m.texto}
                         </Text>
                       ))}
+                    {una.estado === 'trabajando' && enColision.includes(una.id) && (
+                      <Text key={`nodo-${una.id}-colision`} color="warning">
+                        {' ⚠ mismo archivo'}
+                      </Text>
+                    )}
                   </Text>
                   <Text mono dimColor wrap="truncate-end">
                     {una.descripcion || una.encargo}
@@ -1530,6 +1818,35 @@ export const register: Register = on => {
                   </Text>
                 ),
               )}
+            </Box>
+          )}
+        </Box>
+
+        <Box flexDirection="column">
+          <Box key="tablero-cabecera" flexDirection="row">
+            <Button
+              key="tablero-plegar"
+              variant="secondary"
+              onPress={() => {
+                void update($, tableroAbierto, v => !v).catch(() => {})
+              }}
+            >
+              {`Tablero${notasTablero.length > 0 ? ` (${notasTablero.length})` : ''} ${tableroDesplegado ? '▾' : '▸'}`}
+            </Button>
+          </Box>
+          {tableroDesplegado && (
+            <Box flexDirection="column">
+              {notasTablero.length === 0 && <Text dimColor>Sin notas todavía.</Text>}
+              {notasTablero.map(nota => (
+                <Text key={`tablero-${nota.id}`} wrap="truncate-end">
+                  <Text bold>{nota.autor}</Text>
+                  <Text dimColor>{` · ${horaNota(nota.ts)} · `}</Text>
+                  <Text>{recortar(nota.texto, 120)}</Text>
+                  {nota.archivos && nota.archivos.length > 0 && (
+                    <Text dimColor>{` (${recortar(nota.archivos.join(', '), 80)})`}</Text>
+                  )}
+                </Text>
+              ))}
             </Box>
           )}
         </Box>

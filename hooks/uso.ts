@@ -13,9 +13,9 @@ export const COLOR_NIVEL: Record<Nivel, string> = {
   critico: 'error',
 }
 
-export function nivelUso(pct: number): Nivel {
-  if (pct >= 95) return 'critico'
-  if (pct >= 80) return 'aviso'
+export function nivelUso(pct: number, umbralAviso = 80, umbralCritico = 95): Nivel {
+  if (pct >= umbralCritico) return 'critico'
+  if (pct >= umbralAviso) return 'aviso'
   return 'normal'
 }
 
@@ -52,14 +52,14 @@ export function duracionCorta(ms: number): string {
 export const LIMITE_CONTEXTO = 400_000
 
 /** Ventana efectiva: la del modelo, recortada a LIMITE_CONTEXTO. */
-export function ventanaContexto(c: SessionContextUsage): number {
-  return c.window > 0 ? Math.min(c.window, LIMITE_CONTEXTO) : LIMITE_CONTEXTO
+export function ventanaContexto(c: SessionContextUsage, limite = LIMITE_CONTEXTO): number {
+  return c.window > 0 ? Math.min(c.window, limite) : limite
 }
 
 /** Porcentaje de contexto usado sobre la ventana efectiva (`percent` reescalado, o tokens). */
-export function pctContexto(c?: SessionContextUsage): number | undefined {
+export function pctContexto(c?: SessionContextUsage, limite = LIMITE_CONTEXTO): number | undefined {
   if (!c) return undefined
-  const ventana = ventanaContexto(c)
+  const ventana = ventanaContexto(c, limite)
   if (c.percent !== undefined) return c.window > 0 ? (c.percent * c.window) / ventana : c.percent
   if (c.tokens !== undefined) return (c.tokens / ventana) * 100
   return undefined
@@ -84,7 +84,9 @@ function detalleReinicio(resetsAt: string | undefined, ahora: number): string {
 export function filasUso(
   u: { context?: SessionContextUsage; rateLimits?: SessionRateLimit[] },
   ahora: number,
+  ajustes: { limiteContexto?: number; umbralAvisoPct?: number; umbralRelevoPct?: number } = {},
 ): FilaUso[] {
+  const { limiteContexto = LIMITE_CONTEXTO, umbralAvisoPct = 80, umbralRelevoPct = 95 } = ajustes
   const filas: FilaUso[] = []
 
   const limites = u.rateLimits ?? []
@@ -103,20 +105,21 @@ export function filasUso(
       filas.push({
         etiqueta,
         pct: l.percentUsed,
-        nivel: nivelUso(l.percentUsed),
+        nivel: nivelUso(l.percentUsed), // límites de suscripción: 80/95 fijos
         detalle: detalleReinicio(l.resetsAt, ahora),
       })
     }
   }
 
   const c = u.context
-  const pct = pctContexto(c)
+  const pct = pctContexto(c, limiteContexto)
   if (c && pct !== undefined) {
     filas.push({
       etiqueta: 'Contexto',
       pct,
-      nivel: nivelUso(pct),
-      detalle: c.tokens !== undefined ? `${tokensCorto(c.tokens)}/${tokensCorto(ventanaContexto(c))}` : '',
+      nivel: nivelUso(pct, umbralAvisoPct, umbralRelevoPct),
+      detalle:
+        c.tokens !== undefined ? `${tokensCorto(c.tokens)}/${tokensCorto(ventanaContexto(c, limiteContexto))}` : '',
     })
   } else {
     filas.push({ etiqueta: 'Contexto', nivel: 'normal', detalle: 'sin datos' })

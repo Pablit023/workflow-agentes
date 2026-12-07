@@ -176,8 +176,13 @@ export function debeRelevarAuto(e: {
   yaAutoEnSesion: boolean
   ultimoRelevoAt?: number
   ahora: number
+  /** Umbral de relevo en % (por defecto UMBRAL_RELEVO). */
+  umbralRelevo?: number
+  /** false desactiva el relevo automático (por defecto true). */
+  activo?: boolean
 }): boolean {
-  if (e.pct === undefined || !(e.pct >= UMBRAL_RELEVO)) return false
+  if (e.activo === false) return false
+  if (e.pct === undefined || !(e.pct >= (e.umbralRelevo ?? UMBRAL_RELEVO))) return false
   if (!e.terminal || !e.interactivo) return false
   if (e.estado !== 'idle') return false
   if (e.agentesTrabajando > 0) return false

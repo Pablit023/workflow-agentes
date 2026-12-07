@@ -88,8 +88,9 @@ export function esFantasma(
   una: EjecucionAgente,
   lista: readonly EjecucionAgente[],
   ahora: number,
+  inactividadMaxMs = INACTIVIDAD_MAX_MS,
 ): boolean {
-  return una.estado === 'trabajando' && ahora - ultimaSenal(una, lista) >= INACTIVIDAD_MAX_MS
+  return una.estado === 'trabajando' && ahora - ultimaSenal(una, lista) >= inactividadMaxMs
 }
 
 /**
@@ -104,6 +105,7 @@ export function cerrarFantasmas(
   ahora: number,
   todos = false,
   estados?: ReadonlyMap<string, AgentStatus>,
+  inactividadMaxMs = INACTIVIDAD_MAX_MS,
 ): EjecucionAgente[] | undefined {
   let cambio = false
   const nueva = lista.map(una => {
@@ -130,7 +132,7 @@ export function cerrarFantasmas(
         return { ...una, estado: 'detenido' as const, fin: senal, sinInforme: true as const }
       }
     }
-    if (ahora - senal < INACTIVIDAD_MAX_MS) return una
+    if (ahora - senal < inactividadMaxMs) return una
     cambio = true
     return { ...una, estado: 'detenido' as const, fin: senal, sinInforme: true as const }
   })

@@ -8,7 +8,6 @@ import type { FaseRelevo } from '../types'
 import {
   ESQUEMA_HERRAMIENTA,
   NOMBRE_HERRAMIENTA,
-  UMBRAL_AVISO,
   agentesActivos,
   debeEntregar,
   debeRelevarAuto,
@@ -22,6 +21,7 @@ import {
   leerRelevoPendiente,
   marcarEntregado,
 } from './relevo-motor'
+import { ajustesActuales } from './ajustes'
 import { pctContexto } from './uso'
 
 // El motor exige que los átomos se declaren con literales en el mismo archivo que los lee o escribe:
@@ -360,14 +360,15 @@ export function alCambiarEstado($: DolarFlujo, status: EstadoSesion): void {
 export async function evaluarRelevo($: DolarFlujo): Promise<void> {
   try {
     const uso = await $.session.usage()
-    const pct = pctContexto(uso.context)
+    const aj = ajustesActuales()
+    const pct = pctContexto(uso.context, aj.limiteContexto)
     if (pct === undefined) return
     const superficies = await $.session.surfaces()
     const id = await $.session.id()
     const { fase } = await read($, relevo)
     const redondeado = Math.round(pct)
 
-    if (pct >= UMBRAL_AVISO && superficies.length > 0 && fase === 'inactivo' && !avisados.has(id)) {
+    if (pct >= aj.umbralAvisoPct && superficies.length > 0 && fase === 'inactivo' && !avisados.has(id)) {
       avisados.add(id)
       aviso($, `Contexto al ${redondeado} %: pronto conviene un relevo (/relevo o botón del panel)`)
     }
@@ -384,6 +385,8 @@ export async function evaluarRelevo($: DolarFlujo): Promise<void> {
       yaAutoEnSesion: yaAuto.has(id),
       ultimoRelevoAt: await leerUltimo($),
       ahora,
+      umbralRelevo: aj.umbralRelevoPct,
+      activo: aj.relevoAutomatico,
     })
     if (auto) {
       yaAuto.add(id)

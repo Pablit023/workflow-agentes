@@ -1,6 +1,6 @@
 {
   "name": "workflow-agentes",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Equipo de agentes coordinados por un Director, con panel en vivo de actividad, tokens y coste estimado.",
   "author": {
     "name": "Pablito",
@@ -15,5 +15,61 @@
     "orchestration"
   ],
   "icon": "./.claude-plugin/icon.png",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "costeAvisoUsd": {
+      "type": "number",
+      "title": "Aviso de coste (USD)",
+      "description": "Coste estimado de un agente a partir del cual se muestra un aviso.",
+      "default": 1,
+      "min": 0.01,
+      "max": 1000
+    },
+    "costeAlertaUsd": {
+      "type": "number",
+      "title": "Alerta de coste (USD)",
+      "description": "Coste estimado de un agente a partir del cual la alerta es grave. Debe ser mayor que el aviso.",
+      "default": 3,
+      "min": 0.01,
+      "max": 1000
+    },
+    "limiteContexto": {
+      "type": "number",
+      "title": "Límite de contexto (tokens)",
+      "description": "Tamaño de contexto sobre el que se calcula el porcentaje usado. Conviene igualarlo al umbral de autocompactación.",
+      "default": 400000,
+      "min": 10000,
+      "max": 10000000
+    },
+    "inactividadFantasmasMin": {
+      "type": "number",
+      "title": "Inactividad de agentes (minutos)",
+      "description": "Minutos sin señales de vida tras los que un agente en marcha se da por detenido.",
+      "default": 30,
+      "min": 1,
+      "max": 1440
+    },
+    "relevoAutomatico": {
+      "type": "boolean",
+      "title": "Relevo automático",
+      "description": "Si está activo, al llegar al umbral de relevo se guarda el resumen y se empieza una sesión limpia (solo en terminal). El relevo manual funciona siempre.",
+      "default": true
+    },
+    "umbralAvisoPct": {
+      "type": "number",
+      "title": "Aviso de contexto (%)",
+      "description": "Porcentaje de contexto usado a partir del cual se avisa de que pronto conviene un relevo.",
+      "default": 80,
+      "min": 1,
+      "max": 100
+    },
+    "umbralRelevoPct": {
+      "type": "number",
+      "title": "Umbral de relevo (%)",
+      "description": "Porcentaje de contexto usado a partir del cual se lanza el relevo automático. Debe ser mayor que el aviso.",
+      "default": 95,
+      "min": 1,
+      "max": 100
+    }
+  }
 }
