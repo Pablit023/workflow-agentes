@@ -5,6 +5,18 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.7] - 2026-12-07
+
+### Añadido
+
+- Avisos cuando el Director entrega, falla o pregunta, y cuando un agente `workflow-agentes:*` pregunta: notificación del sistema (con toast si no se puede enviar) y sonido. Interruptores de sonido y notificaciones en el panel (#33).
+- Sección GitHub plegable en el panel: rama, cambios sin commit, PR con sus checks y si se puede fusionar. Usa `git` y `gh` si están instalados (#34).
+- Ahorro estimado frente a todo en Opus en "Tokens y coste": cuánto cuestan los agentes frente a hacer lo mismo, con los mismos tokens, con el modelo de referencia Opus 5.5 (#35).
+
+### Cambiado
+
+- Orden del panel: GitHub entre "Tokens y coste" y "Modelos", y Avisos al final (#33, #34).
+
 ## [0.1.6] - 2026-12-06
 
 ### Añadido
@@ -74,6 +86,7 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - Nombre real del comando `/workflow-agentes:workflow` (#13, PR #14).
 
+[0.1.7]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.3...v0.1.4

@@ -100,6 +100,77 @@ export function costeEstimado(
   return { usd, exacto }
 }
 
+/** Modelo de referencia para el ahorro: el actual de la familia Opus. */
+export const MODELO_REFERENCIA: string = POR_FAMILIA.find(([familia]) => familia === 'opus')![1]
+
+export type Ahorro = {
+  real: number
+  opus: number
+  ahorro: number
+  pct: number
+  aproximado: boolean
+  sinPrecio: number
+}
+
+type GastoModelo = {
+  modelo?: string
+  tokens: { entrada: number; salida: number; lecturaCache: number; escrituraCache: number }
+  costeUsd: number
+  precioAproximado: boolean
+}
+
+/** Cuánto se ahorra frente a haber hecho todo con Opus; undefined si no hay base de comparación. */
+export function ahorroFrenteAOpus(lista: readonly GastoModelo[]): Ahorro | undefined {
+  const referencia = precioDe(MODELO_REFERENCIA)
+  let real = 0
+  let opus = 0
+  let sinPrecio = 0
+  let aproximado = false
+  for (const una of lista) {
+    const t = una.tokens
+    if (t.entrada === 0 && t.salida === 0 && t.lecturaCache === 0 && t.escrituraCache === 0) continue
+    const suyo = una.modelo ? precioDe(una.modelo) : undefined
+    if (!suyo) {
+      sinPrecio++
+      continue
+    }
+    real += una.costeUsd
+    aproximado ||= una.precioAproximado
+    if (referencia && suyo.precio === referencia.precio) {
+      opus += una.costeUsd
+    } else {
+      opus +=
+        costeEstimado(MODELO_REFERENCIA, {
+          input_tokens: t.entrada,
+          output_tokens: t.salida,
+          cache_read_input_tokens: t.lecturaCache,
+          cache_creation_input_tokens: t.escrituraCache,
+        })?.usd ?? 0
+    }
+  }
+  if (sinPrecio > 0) aproximado = true
+  if (opus === 0) return undefined
+  const ahorro = opus - real
+  return { real, opus, ahorro, pct: (ahorro / opus) * 100, aproximado, sinPrecio }
+}
+
+/** Texto de una línea para el panel. */
+export function textoAhorro(a: Ahorro): string {
+  let texto: string
+  const aprox = a.aproximado ? '~' : ''
+  if (a.ahorro >= 0.005) {
+    texto = `Ahorro estimado frente a todo en Opus: ${aprox}${dolares(a.ahorro)} (${Math.round(a.pct)} %)`
+  } else if (a.ahorro > -0.005) {
+    texto = 'Sin ahorro apreciable frente a Opus'
+  } else {
+    texto = `Coste extra frente a todo en Opus: ${aprox}${dolares(-a.ahorro)} (${Math.round(-a.pct)} %)`
+  }
+  if (a.sinPrecio > 0) {
+    texto += ` · sin contar ${a.sinPrecio} agente(s) de modelo desconocido`
+  }
+  return texto
+}
+
 /** Tokens en corto: 950 → "950", 12345 → "12,3k", 2500000 → "2,5M". */
 export function tokensCorto(n: number): string {
   if (n < 1000) return String(n)

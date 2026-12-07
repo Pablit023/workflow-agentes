@@ -17,8 +17,19 @@ import { figuraTexto, rolDe } from './caras'
 import { COLOR_SVG, GRIS_SVG, VIOLETA, altPersonaje, personajeSvg } from './dibujo'
 import { DESPEDIDA_MS, SOBRE_MS, cerrarFantasmas, faseAgente, transcurrido } from './fases'
 import type { Fase } from './fases'
+import {
+  AVISOS_POR_DEFECTO,
+  CLAVE_AVISOS,
+  claveAviso,
+  clipDe,
+  motivoAviso,
+  normalizarAvisos,
+  sonidoDe,
+  textoAviso,
+} from './avisos'
+import type { MotivoAviso, PrefsAvisos } from './avisos'
 import { esPregunta, extraerPregunta } from './preguntas'
-import { costeEstimado, dolares, tokensCorto } from './precios'
+import { ahorroFrenteAOpus, costeEstimado, dolares, textoAhorro, tokensCorto } from './precios'
 import {
   alCambiarEstado,
   asegurarHerramienta,
@@ -49,6 +60,9 @@ import type { ConfigModelos, Rol } from './modelos'
 import { esOpusParaPoco, marcaAlerta, subeAlerta, textoAlertaCoste, textoOpusParaPoco } from './alertas'
 import type { NivelAlerta } from './alertas'
 import { COLOR_NIVEL, barra, filasUso, horaCorta } from './uso'
+import { cabeceraGithub, esperaRefresco, lineasGithub } from './github'
+import { leerEstadoGithub, olvidarGh } from './github-motor'
+import type { DolarGithub } from './github-motor'
 
 const PANEL = 'workflow-agentes'
 const PREFIJO = 'workflow-agentes:'
@@ -76,8 +90,25 @@ const modelos = atom(
   { shape: 'modelos-1' },
 )
 
+// Avisos (sonido y notificación) del panel; la copia persistente vive en $.store.
+const avisos = atom(
+  { plugin: 'workflow-agentes', key: 'avisos' } as const,
+  AVISOS_POR_DEFECTO,
+  { shape: 'avisos-1' },
+)
+
 // Si la sección de modelos del panel está desplegada.
 const modelosAbierto = atom({ plugin: 'workflow-agentes', key: 'modelosAbierto' } as const, false)
+
+// Estado de git y GitHub (rama, PR, checks) leído con process; el panel solo lo lee.
+const github = atom(
+  { plugin: 'workflow-agentes', key: 'github' } as const,
+  null,
+  { shape: 'github-1' },
+)
+
+// Si la sección de GitHub del panel está desplegada.
+const githubAbierto = atom({ plugin: 'workflow-agentes', key: 'githubAbierto' } as const, false)
 
 // Contador que se incrementa para que el panel se repinte (timers y medidas de sesión).
 const pulso = atom({ plugin: 'workflow-agentes', key: 'pulso' } as const, 0)
@@ -89,7 +120,11 @@ type Dolar = StateDollar & {
     delete: (clave: string) => Promise<unknown>
   }
   clock: { now: () => Promise<number>; after: TimerCall; every: TimerCall }
-  ui: { toast: (texto: string, opciones?: { timeoutMs?: number; key?: string }) => void }
+  ui: {
+    toast: (texto: string, opciones?: { timeoutMs?: number; key?: string }) => void
+    notify: (texto: string, opciones?: { title?: string; key?: string }) => Promise<{ isSent: boolean }>
+  }
+  audio: { play: (clip: { base64: string; mime: string }) => Promise<void> }
   agent: { list: () => Promise<AgentInfo[]> }
 }
 
@@ -98,6 +133,54 @@ const pendientes = new Set<Timer>()
 let reloj: Timer | undefined
 /** Sube en cada armarReloj con actividad; un tick que empezó antes no debe parar el reloj. */
 let generacionReloj = 0
+
+// Refresco de GitHub con tope: como mucho una lectura por REFRESCO_MS.
+let ultimoGithub: number | undefined
+let githubEnCurso: Promise<void> | undefined
+let githubDiferido: Timer | undefined
+let githubPendiente = false
+
+/** Lee el estado de GitHub al átomo, como mucho una vez por minuto. Nunca lanza. */
+function refrescarGithub($: Dolar & DolarGithub): Promise<void> {
+  if (githubEnCurso) {
+    githubPendiente = true
+    return githubEnCurso
+  }
+  const hecho = (async () => {
+    try {
+      const ahora = await $.clock.now()
+      const espera = esperaRefresco(ultimoGithub, ahora)
+      if (espera > 0) {
+        if (!githubDiferido) {
+          const t: Timer = $.clock.after(espera, () => {
+            if (githubDiferido === t) githubDiferido = undefined
+            void refrescarGithub($)
+          })
+          githubDiferido = t
+        }
+        return
+      }
+      ultimoGithub = ahora
+      const e = await leerEstadoGithub($, ahora)
+      await update($, github, () => e)
+    } catch {
+      // sin estado de GitHub el panel sigue funcionando
+    }
+  })()
+  githubEnCurso = hecho
+  void hecho.finally(() => {
+    if (githubEnCurso === hecho) githubEnCurso = undefined
+    if (githubPendiente) {
+      githubPendiente = false
+      try {
+        void refrescarGithub($)
+      } catch {
+        // nunca lanza
+      }
+    }
+  })
+  return hecho
+}
 
 function pulsar($: Dolar): void {
   update($, pulso, n => n + 1).catch(() => {})
@@ -301,6 +384,121 @@ async function leerConfig($: Dolar): Promise<ConfigModelos> {
   }
 }
 
+/** Cambios de avisos aún sin terminar de guardar; mientras haya, el átomo manda sobre el store. */
+let escriturasAvisos = 0
+
+/**
+ * Lee las preferencias de avisos del store del usuario y las deja en el átomo.
+ * Nunca lanza: si el store falla, o hay un cambio sin guardar, devuelve lo que haya en el átomo.
+ */
+async function leerAvisos($: Dolar): Promise<PrefsAvisos> {
+  const delAtomo = async () => {
+    try {
+      return normalizarAvisos(await read($, avisos))
+    } catch {
+      return normalizarAvisos(undefined)
+    }
+  }
+  if (escriturasAvisos > 0) return delAtomo()
+  try {
+    const prefs = normalizarAvisos(await $.store.get(CLAVE_AVISOS))
+    if (escriturasAvisos > 0) return delAtomo()
+    let resultado = prefs
+    try {
+      const actual = await read($, avisos)
+      if (JSON.stringify(actual) !== JSON.stringify(prefs)) {
+        await update($, avisos, previo => {
+          resultado = escriturasAvisos > 0 ? normalizarAvisos(previo) : prefs
+          return escriturasAvisos > 0 ? previo : prefs
+        })
+      }
+    } catch {
+      // el átomo solo es la copia para el panel
+    }
+    return resultado
+  } catch {
+    return delAtomo()
+  }
+}
+
+/** Invierte un interruptor de avisos y lo persiste en la cola. Nunca lanza. */
+async function cambiarAviso($: Dolar, campo: 'sonido' | 'notificaciones'): Promise<void> {
+  escriturasAvisos++
+  try {
+    try {
+      await update($, avisos, actual => {
+        const p = normalizarAvisos(actual)
+        return { ...p, [campo]: !p[campo] }
+      })
+    } catch {
+      return
+    }
+    const tarea = colaEscrituras.then(async () => {
+      try {
+        await $.store.set(CLAVE_AVISOS, normalizarAvisos(await read($, avisos)))
+      } catch {
+        avisar($, 'No se pudo guardar la preferencia de avisos')
+      }
+    })
+    colaEscrituras = tarea
+    await tarea
+  } finally {
+    escriturasAvisos--
+  }
+}
+
+/** Avisos ya lanzados (clave `id:motivo`), para no repetir; FIFO de 200. */
+const avisosHechos = new Set<string>()
+const MAX_AVISOS = 200
+
+/** Olvida los avisos de un agente (su id puede reutilizarse al relanzarlo). */
+function olvidarAvisos(id: string): void {
+  for (const clave of avisosHechos) if (clave.startsWith(`${id}:`)) avisosHechos.delete(clave)
+}
+
+/**
+ * Notificación y sonido de un hito. Nunca lanza ni rechaza; se llama sin esperar.
+ * Notificación rechazada o no enviada: cae a un toast.
+ */
+async function lanzarAviso(
+  $: Dolar,
+  id: string,
+  motivo: MotivoAviso,
+  nombre: string,
+  detalle?: string,
+): Promise<void> {
+  try {
+    const clave = claveAviso(id, motivo)
+    if (avisosHechos.has(clave)) return
+    avisosHechos.add(clave)
+    while (avisosHechos.size > MAX_AVISOS) {
+      const vieja = avisosHechos.values().next().value
+      if (vieja === undefined) break
+      avisosHechos.delete(vieja)
+    }
+    const prefs = await leerAvisos($)
+    const { titulo, texto } = textoAviso(motivo, nombre, detalle)
+    if (prefs.sonido) {
+      try {
+        Promise.resolve($.audio.play(clipDe(sonidoDe(motivo)))).catch(() => {})
+      } catch {
+        // sin sonido el aviso sigue
+      }
+    }
+    if (prefs.notificaciones) {
+      let enviada = false
+      try {
+        enviada = (await $.ui.notify(texto, { title: titulo, key: `workflow-agentes-aviso-${clave}` })).isSent
+      } catch {
+        enviada = false
+      }
+      if (!enviada) avisar($, texto)
+    }
+  } catch {
+    // un aviso fallido nunca afecta al informe
+  }
+}
+
 /** Coste (USD) de las peticiones de cada subagente que aún no ha cerrado su turn.complete; solo en memoria. */
 const costeEnVivo = new Map<string, number>()
 
@@ -356,9 +554,20 @@ export function reiniciarTemporizadores(): void {
     }
   }
   pendientes.clear()
+  ultimoGithub = undefined
+  githubEnCurso = undefined
+  githubPendiente = false
+  try {
+    githubDiferido?.cancel()
+  } catch {
+    // ya disparado
+  }
+  githubDiferido = undefined
+  olvidarGh()
   ultimaMarca.clear()
   costeEnVivo.clear()
   esfuerzosPendientes.clear()
+  avisosHechos.clear()
   pararReloj()
 }
 
@@ -702,6 +911,8 @@ export const register: Register = on => {
       // el reloj se rearmará con el siguiente evento
     }
     await leerConfig($).catch(() => {})
+    await leerAvisos($).catch(() => {})
+    void refrescarGithub($)
 
     return next(e)
   })
@@ -709,6 +920,8 @@ export const register: Register = on => {
   on('command.run', { command: 'agentes' }, async $ => {
     await $.ui.open({ id: PANEL, title: 'Equipo de agentes' })
     await leerConfig($).catch(() => {})
+    await leerAvisos($).catch(() => {})
+    void refrescarGithub($)
 
     return { text: 'Panel de agentes abierto.' }
   })
@@ -807,6 +1020,7 @@ export const register: Register = on => {
           ? 'panel'
           : undefined
     if (lanzado.agentId) {
+      olvidarAvisos(lanzado.agentId)
       await barrerFantasmas($)
       const inicio = await $.clock.now()
       const ejecucion: EjecucionAgente = {
@@ -865,6 +1079,22 @@ export const register: Register = on => {
 
     repintarEn($, DESPEDIDA_MS)
     armarReloj($, await hayActividad($))
+
+    try {
+      const motivo = motivoAviso(e.subagentType, estado, director)
+      if (motivo) {
+        const una = (await read($, ejecuciones)).find(u => u.id === e.agentId)
+        void lanzarAviso(
+          $,
+          e.agentId,
+          motivo,
+          nombreAgente(e.subagentType),
+          pregunta ?? (una?.descripcion || una?.encargo),
+        )
+      }
+    } catch {
+      // el aviso nunca retrasa ni rompe el informe
+    }
 
     return next(e)
   }).catch(($, e, next) => next(e)) // si el panel falla, el informe llega igual
@@ -984,12 +1214,14 @@ export const register: Register = on => {
       }
     }
 
-    return next(e)
+    const r = await next(e)
+    if (!id) void refrescarGithub($) // turno del agente principal: puede haber cambiado git
+    return r
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
     const el = $.ui.resolve(e)
-    const { Box, Text, Button } = el
+    const { Box, Text, Button, Link } = el
     const Svg = e.surface !== 'terminal' && 'Svg' in el ? el.Svg : undefined
     await read($, pulso) // suscribe el panel a los repintados
     const lista = await read($, ejecuciones)
@@ -1000,6 +1232,7 @@ export const register: Register = on => {
     const terminados = lista.filter(una => una.estado !== 'trabajando')
     const porAgente = agruparPorAgente(lista)
     const total = sumar(lista)
+    const ahorro = ahorroFrenteAOpus(lista)
     const medida = await $.session.usage()
     const sesion = medida.cost
     const uso = filasUso(medida, ahora)
@@ -1008,6 +1241,10 @@ export const register: Register = on => {
     const nivelContexto = filaContexto?.nivel ?? 'normal'
     const config = normalizarConfig(await read($, modelos))
     const abierto = await read($, modelosAbierto)
+    const prefs = normalizarAvisos(await read($, avisos))
+    const estadoGithub = await read($, github)
+    const githubDesplegado = await read($, githubAbierto)
+    const lineasGh = githubDesplegado && estadoGithub ? lineasGithub(estadoGithub) : []
     const nCambiados = cambiados(config)
     const filas = Math.max(
       3,
@@ -1018,7 +1255,10 @@ export const register: Register = on => {
         1 -
         lineas.length * 2 -
         porAgente.length -
-        (abierto ? ROLES.length + 4 : 2),
+        (ahorro ? 1 : 0) -
+        (abierto ? ROLES.length + 4 : 2) -
+        (githubDesplegado ? lineasGh.length + 2 : 2) -
+        2,
     )
 
     return (
@@ -1236,6 +1476,11 @@ export const register: Register = on => {
             <Text bold>Total agentes</Text>
             <Text dimColor> · {consumo(total)}</Text>
           </Text>
+          {ahorro && (
+            <Text key="ahorro" color={ahorro.ahorro >= 0.005 ? 'success' : undefined} dimColor={ahorro.ahorro < 0.005}>
+              {textoAhorro(ahorro)}
+            </Text>
+          )}
           {sesion && (
             <Text dimColor>
               Sesión completa según Claude Code: ~{dolares(sesion.usd)}
@@ -1246,6 +1491,35 @@ export const register: Register = on => {
             {total.precioAproximado ? ' (algún modelo con precio aproximado)' : ''}. La
             factura real es la que manda.
           </Text>
+        </Box>
+
+        <Box flexDirection="column">
+          <Box key="github-cabecera" flexDirection="row">
+            <Button
+              key="github-plegar"
+              variant="secondary"
+              onPress={() => {
+                void update($, githubAbierto, v => !v).catch(() => {})
+              }}
+            >
+              {cabeceraGithub(estadoGithub, githubDesplegado)}
+            </Button>
+          </Box>
+          {githubDesplegado && (
+            <Box flexDirection="column">
+              {lineasGh.map(l =>
+                l.href ? (
+                  <Link key={`github-${l.clave}`} href={l.href}>
+                    {l.texto}
+                  </Link>
+                ) : (
+                  <Text key={`github-${l.clave}`} color={l.color} dimColor={l.dim} wrap="truncate-end">
+                    {l.texto}
+                  </Text>
+                ),
+              )}
+            </Box>
+          )}
         </Box>
 
         <Box flexDirection="column">
@@ -1304,6 +1578,28 @@ export const register: Register = on => {
               </Text>
             </Box>
           )}
+        </Box>
+
+        <Box key="avisos" flexDirection="row" gap={1}>
+          <Text>Avisos</Text>
+          <Button
+            key="avisos-sonido"
+            variant={prefs.sonido ? 'primary' : 'secondary'}
+            onPress={() => {
+              void cambiarAviso($ as Dolar, 'sonido')
+            }}
+          >
+            {`Sonido: ${prefs.sonido ? 'sí' : 'no'}`}
+          </Button>
+          <Button
+            key="avisos-notificaciones"
+            variant={prefs.notificaciones ? 'primary' : 'secondary'}
+            onPress={() => {
+              void cambiarAviso($ as Dolar, 'notificaciones')
+            }}
+          >
+            {`Notificaciones: ${prefs.notificaciones ? 'sí' : 'no'}`}
+          </Button>
         </Box>
       </Box>
     )

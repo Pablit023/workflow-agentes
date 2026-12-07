@@ -2,11 +2,21 @@
 
 El panel aparece junto al chat de Claude Code la primera vez que trabaja un agente del workflow. También se abre con `/agentes`.
 
-Tiene cinco secciones, de arriba abajo: **Uso**, **Ahora**, **Historial**, **Tokens y coste** y **Modelos**.
+Tiene siete secciones, de arriba abajo: **Uso**, **Ahora**, **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub**, **Modelos** y **Avisos**. **GitHub** y **Modelos** son bloques plegables.
 
 El panel muestra todos los subagentes de la sesión, no solo los del workflow.
 
 ## Qué muestra
+
+Orden de las secciones y sus subsecciones:
+
+1. Uso (con el botón de relevo justo debajo).
+2. Ahora.
+3. Historial.
+4. Tokens y coste.
+5. GitHub (plegable).
+6. Modelos (plegable, ver [Ajuste por rol](#ajuste-por-rol)).
+7. Avisos del equipo (fila fija al final).
 
 ### Uso
 
@@ -114,9 +124,27 @@ Un cierre no se deshace: ninguna señal posterior vuelve a poner el agente en "t
 
 El consumo agrupado por tipo de agente (con cuántas veces se ha lanzado), el total de los agentes y el coste de la sesión completa que calcula Claude Code (incluye la conversación principal).
 
+Debajo de **Total agentes** sale una línea con el ahorro frente a hacer todo con Opus. Ver [Ahorro estimado](#ahorro-estimado).
+
+### GitHub
+
+Un bloque plegable entre **Tokens y coste** y **Modelos**, plegado por defecto. Se eligió plegable y no pestañas para que **Ahora** se vea siempre, y por coherencia con **Modelos**. Detalle en [GitHub en el panel](#github-en-el-panel).
+
+La cabecera resume el estado en una línea:
+
+```
+GitHub · feat/33-notificaciones-github-ahorro · 3 sin commit · PR #40 ✓ ▸
+```
+
+Desplegado, muestra la rama, la PR, sus checks, si se puede fusionar y la hora de la última lectura.
+
 ### Ajuste por rol
 
-Un bloque plegable al final del panel para elegir modelo y esfuerzo por rol. Ver [Modelos](#modelos).
+Un bloque plegable entre **GitHub** y **Avisos** para elegir modelo y esfuerzo por rol. Ver [Modelos](#modelos).
+
+### Avisos del equipo
+
+Una fila fija al final del panel, siempre visible, con dos botones: **Sonido** y **Notificaciones**. Detalle en [Avisos y sonido](#avisos-y-sonido).
 
 ## Qué cuenta como pregunta
 
@@ -292,7 +320,7 @@ Un plugin no puede abrir una sesión independiente nueva. Lo más cercano es `/c
 
 ## Modelos
 
-Es el bloque plegable del final del panel. La cabecera `Modelos ▸` lo despliega (`▾` cuando está abierto). Si hay algún rol con ajuste, la cabecera dice `Modelos (N cambiados)`.
+Es el bloque plegable que va entre GitHub y Avisos. La cabecera `Modelos ▸` lo despliega (`▾` cuando está abierto). Si hay algún rol con ajuste, la cabecera dice `Modelos (N cambiados)`.
 
 Desplegado, hay una fila por rol con dos botones:
 
@@ -387,6 +415,135 @@ En resumen:
 
 Los umbrales y las constantes de Opus están al principio de `hooks/alertas.ts`. Los textos de los avisos están en el mismo archivo (`textoAlertaCoste` y `textoOpusParaPoco`), y las marcas en `marcaAlerta`. Si cambias un umbral, revisa también `tests/alertas.test.tsx` y `tests/alertas-panel.test.tsx`.
 
+## Ahorro estimado
+
+Debajo de **Total agentes** sale una línea que compara lo que han costado los agentes con lo que habrían costado haciendo lo mismo con Opus:
+
+| Resultado | Texto |
+| --- | --- |
+| Ahorro de al menos medio céntimo | `Ahorro estimado frente a todo en Opus: $0,12 (38 %)`. En verde. |
+| Más caro que Opus | `Coste extra frente a todo en Opus: $0,03 (12 %)`. En gris. |
+| Diferencia menor de medio céntimo | `Sin ahorro apreciable frente a Opus`. En gris. |
+
+El porcentaje es el ahorro dividido entre el coste con Opus.
+
+### Cómo se calcula
+
+- Para cada agente, se suma su coste real (`costeUsd`) y se compara con el coste de **sus mismos tokens** (entrada, salida, lectura y escritura de caché) al precio de `claude-opus-5-5`.
+- Ese modelo es `MODELO_REFERENCIA` en `hooks/precios.ts`, el modelo actual de la familia Opus.
+- Un agente que ya va en Opus 5.5 cuenta con su coste real en las dos sumas.
+- Solo cuentan los agentes. El turno principal no entra.
+- Si ningún agente tiene un precio conocido, la línea no sale.
+
+### Limitaciones
+
+- Un agente con modelo vacío o sin precio queda fuera de las dos sumas. El texto añade `· sin contar N agente(s) de modelo desconocido`, y el importe lleva `~`.
+- El `~` también sale si algún agente usa un precio que se deduce de su familia.
+- La escritura de caché se recalcula como caché de 5 minutos. Si el agente usó caché de 1 hora, la cifra puede diferir.
+
+Es una estimación con los precios de `hooks/precios.ts`, la misma que el resto de costes del panel.
+
+## GitHub en el panel
+
+El bloque **GitHub** lee el estado de la carpeta de trabajo con `git` y, si está disponible, con `gh`. No cambia nada en el repo.
+
+### Cabecera
+
+| Texto | Significado |
+| --- | --- |
+| `GitHub · cargando… ▸` | Aún no hay ninguna lectura. |
+| `GitHub · no es un repo git ▸` | La carpeta no es un repo git. |
+| `GitHub · <rama> · limpio ▸` | Rama sin cambios sin commit. |
+| `GitHub · <rama> · 3 sin commit ▸` | Hay cambios sin commit. |
+| `· PR #40 ✓` | La PR de la rama tiene todos sus checks pasando. |
+| `· PR #40 ✗` | Algún check falla. |
+| `· PR #40 ●` | Hay checks pendientes. |
+
+La flecha es `▸` plegado y `▾` desplegado. Si la rama no tiene PR, la cabecera no muestra la parte de la PR.
+
+### Desplegado
+
+```
+feat/33-notificaciones-github-ahorro ↑1 · 3 cambios sin commit
+PR #40: Avisos, GitHub y ahorro en el panel (abierta)
+✓ 4 pasando · ● 2 pendientes
+GitHub aún lo calcula
+actualizado 12:41
+```
+
+- **Rama**: con `↑` (commits por delante del remoto) y `↓` (por detrás), y los cambios sin commit. `↑` y `↓` solo salen si su número es mayor que cero.
+- **PR**: su número, su título (recortado a 60 caracteres) y su estado: `abierta`, `borrador`, `fusionada` o `cerrada`. El título es un enlace que se puede pulsar.
+- **Checks**: `✓` pasando, `✗` fallando y `●` pendientes. Sin checks sale `sin checks`. Verde si todo pasa, ámbar si hay pendientes y rojo si alguno falla.
+- **Fusión**: solo para PR abiertas. `se puede fusionar` en verde, `con conflictos` en rojo y `GitHub aún lo calcula` en gris, cuando GitHub no ha terminado de calcularlo.
+- **Hora**: `actualizado HH:MM` de la última lectura.
+
+### Mensajes sin PR
+
+| Caso | Texto |
+| --- | --- |
+| No está `gh` | `Sin GitHub CLI (gh): solo estado local` |
+| `gh` sin sesión | `gh sin sesión: ejecuta gh auth login` (en ámbar) |
+| La rama no tiene PR | `Sin PR para esta rama` |
+| HEAD separado (sin rama) | `HEAD separado: sin PR` |
+| Fallo, incluido el tiempo de 15 s | `No se pudo consultar GitHub` (en rojo). Se reintenta en el siguiente refresco. |
+
+### Comandos
+
+- Estado local: `git -c core.fsmonitor=false status --porcelain=v1 --branch`.
+- PR: `gh pr view --json number,title,url,state,isDraft,mergeable,statusCheckRollup`.
+- Sin shell: los dos se ejecutan con `$.process.run` y argumentos separados.
+- En Windows, `gh` se busca primero en `C:\Program Files\GitHub CLI\gh.exe` y, si no existe, como `gh` del PATH. En el resto de sistemas solo se prueba `gh`.
+- Si no encuentra `gh`, no lo vuelve a buscar hasta que termine la sesión.
+
+### Cuándo se actualiza
+
+- Al iniciar la sesión, al abrir el panel con `/agentes` y al terminar cada turno de la conversación principal (no de los subagentes).
+- Como mucho una lectura por minuto, contado desde el inicio de la última lectura. Si llega una petición antes de que pase ese minuto, o mientras hay una lectura en curso, no se lee de nuevo en el momento: se programa un único refresco diferido para cuando se cumpla el minuto.
+- No hay botón manual, y el panel nunca consulta GitHub al pintarse.
+
+## Avisos y sonido
+
+El panel avisa cuando el equipo necesita a la persona, para que no haya que estar mirando el panel.
+
+### Cuándo avisa
+
+| Hito | Texto de la notificación |
+| --- | --- |
+| El Director entrega (completado) | `El Director ha entregado: <descripción>` |
+| El Director falla | `El Director ha fallado: <descripción>` |
+| El Director pregunta | `Director pregunta: <pregunta>` |
+| Un agente `workflow-agentes:*` pregunta | `Tester pregunta: <pregunta>` |
+
+- La descripción es la que dio quien lanzó el agente (o su encargo, si no hay descripción). El texto se recorta a 200 caracteres.
+- Un Director **detenido** no avisa, porque normalmente lo ha parado la propia persona.
+- Un subagente que termina o falla no avisa. Solo avisan el Director y los agentes del equipo que preguntan.
+
+### Cómo avisa
+
+- **Notificación del sistema** con título **Equipo de agentes**, por el canal de notificaciones que tenga el usuario (`$.ui.notify`).
+- Si la notificación no se envía (no hay canal, está desactivada o falla), sale un **toast** con el mismo texto.
+- **Sonido**: tres avisos cortos generados en código, sin archivos de audio en el repo. Se reproducen con `$.audio.play`:
+
+| Motivo | Sonido |
+| --- | --- |
+| Entrega | Dos notas que suben. |
+| Fallo | Dos notas que bajan. |
+| Pregunta | Dos toques. |
+
+> **Limitación del SDK**: `$.audio.play` solo suena en macOS o en una app de escritorio compatible. En una terminal de Linux o Windows no suena. Ahí lo que se oye es la propia notificación, por ejemplo la campana del terminal si ese es el canal.
+
+### Interruptores
+
+La fila **Avisos** tiene dos botones, `Sonido: sí/no` y `Notificaciones: sí/no`. Los dos vienen activados.
+
+- Con **Notificaciones** apagadas no hay ni notificación ni toast.
+- **Sonido** es independiente: puede sonar aunque las notificaciones estén apagadas.
+- Las preferencias se recuerdan por usuario en el store del plugin, con la clave `avisos` y el valor `{v:1, sonido, notificaciones}`, igual que `modelos`. Si no se pueden guardar, sale el toast `No se pudo guardar la preferencia de avisos`.
+
+### Sin duplicados
+
+Hay un aviso por agente y motivo. Si el mismo agente vuelve a informar del mismo motivo, no se repite. Si el agente se reanuda, puede volver a avisar. La lista de avisos ya dados vive en memoria, con los últimos 200, y se borra al terminar la sesión.
+
 ## Código y tests
 
 El panel está en `hooks/register.tsx`, con la lógica repartida en módulos. Los que no tocan el motor son puros:
@@ -399,7 +556,10 @@ El panel está en `hooks/register.tsx`, con la lógica repartida en módulos. Lo
 | `hooks/caras.ts` | Figuras de texto de dos líneas para la terminal (`figuraTexto`). |
 | `hooks/dibujo.ts` | Muñequitos SVG por rol y fase (`personajeSvg`) y su texto alternativo. |
 | `hooks/uso.ts` | Filas de la sección Uso, barras y niveles de color (`filasUso`, `barra`). |
-| `hooks/precios.ts` | Tabla de precios y cálculo del coste estimado. |
+| `hooks/precios.ts` | Tabla de precios, cálculo del coste estimado y ahorro frente a Opus (`ahorroFrenteAOpus`, `textoAhorro`). |
+| `hooks/avisos.ts` | Avisos y sonido, lógica pura: qué motivo avisa, textos, los tres sonidos (WAV sintetizados en código) y las preferencias. |
+| `hooks/github.ts` | Estado de GitHub, lógica pura: parseo de `git status` y de `gh pr view`, checks, cabecera y líneas del desplegable. |
+| `hooks/github-motor.ts` | Estado de GitHub, E/S: ejecuta `git` y `gh` con `$.process.run` y resuelve el binario de `gh`. |
 | `hooks/modelos.ts` | Modelo y esfuerzo por rol, lógica pura: ciclos de los botones, decisión del modelo y del esfuerzo, etiquetas. |
 | `hooks/alertas.ts` | Alertas de coste y "Opus para poco", lógica pura: umbrales, niveles, la regla de Opus y los textos. |
 | `hooks/relevo.ts` | Relevo de sesión, lógica pura: resumen, marco de entrega, guardas y avisos. |
@@ -426,3 +586,12 @@ Los tests están en `tests/`:
 - `modelos-panel.test.tsx`: el bloque Modelos del panel: plegado, pulsaciones, resaltado, Restablecer, persistencia y fallo de guardado.
 - `alertas.test.tsx`: lógica pura de alertas: umbrales, niveles, la regla de Opus para poco y los textos.
 - `alertas-panel.test.tsx`: alertas en el panel: avisos en vivo y al terminar, marcas en Ahora e Historial, y Opus para poco.
+- `ahorro.test.tsx`: ahorro frente a Opus: la referencia, las fórmulas, agentes sin precio y los textos.
+- `ahorro-panel.test.tsx`: la línea de ahorro en el panel: con ahorro, sin ahorro y sin agentes.
+- `avisos.test.tsx`: lógica pura de avisos: preferencias por defecto, motivos, textos, claves y el WAV de los sonidos.
+- `avisos-panel.test.tsx`: avisos en el panel: notificación, toast de respaldo, sonido, interruptores, sin duplicados y que el informe llega igual si fallan los avisos.
+- `github.test.tsx`: lógica pura de GitHub: parseo de `git status` y de `gh pr view`, checks, cabecera y líneas.
+- `github-motor.test.tsx`: E/S de GitHub con procesos simulados: binarios de Windows y de Linux, sesión, PR inexistente, HEAD separado y JSON roto.
+- `github-panel.test.tsx`: sección GitHub en el panel: cabecera, desplegado, refresco con tope de un minuto y mensajes de error.
+
+Los tests de GitHub no usan `git` ni `gh` reales: el proceso está simulado.

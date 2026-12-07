@@ -16,14 +16,18 @@ hooks/
   caras.ts            figuras de texto de cada rol para la terminal (puro)
   dibujo.ts           muñequitos SVG de cada rol y fase (puro)
   uso.ts              filas y barras de la sección Uso (puro)
-  precios.ts          tabla de precios y cálculo del coste estimado
+  precios.ts          tabla de precios, coste estimado y ahorro frente a Opus
   modelos.ts          modelo y esfuerzo por rol: lógica pura (ciclos, decisiones, etiquetas)
   alertas.ts          alertas de coste y de Opus para poco: lógica pura (umbrales, reglas, textos)
   relevo.ts           relevo de sesión: lógica pura (resumen, marco, guardas, avisos)
   relevo-motor.ts     relevo de sesión: E/S contra archivos, almacén y git
   relevo-flujo.ts     relevo de sesión: herramienta, /relevo, /clear, aviso automático y entrega
+  avisos.ts           avisos y sonido: lógica pura (motivos, textos, WAV, preferencias)
+  github.ts           estado de GitHub: lógica pura (parseo de git y gh, checks, textos)
+  github-motor.ts     estado de GitHub: E/S con $.process.run (git y gh, sin shell)
 types/index.d.ts      contrato del estado que guarda el panel
-tests/                tests del panel (claude plugin test)
+tests/                tests del panel (claude plugin test); cada módulo tiene los suyos
+                      (relevo*, modelos*, alertas*, ahorro*, avisos*, github*)
 ```
 
 ## Agentes
@@ -62,31 +66,35 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 
 | Evento | Para qué |
 | --- | --- |
-| `agent.spawn` | Inicio de un subagente: lo apunta como "trabajando" (con `workflow` si viene de un Workflow), barre fantasmas y programa el paso de "llegando" a "trabajando". Si es un rol del plugin sin modelo pedido, fork ni resume, reescribe `model` con el del panel y anota el origen y el esfuerzo que dejó `tool.call`. |
+| `agent.spawn` | Inicio de un subagente: lo apunta como "trabajando" (con `workflow` si viene de un Workflow), barre fantasmas y programa el paso de "llegando" a "trabajando". Si es un rol del plugin sin modelo pedido, fork ni resume, reescribe `model` con el del panel y anota el origen y el esfuerzo que dejó `tool.call`. Olvida los avisos ya dados de ese id (puede reutilizarse). Una reanudación (`resume`) pasa por este mismo evento: no hay evento `agent.launch`. |
 | `turn.complete` (con `agentId`) | Fin de la ejecución del subagente (uno por ejecución del bucle; un teammate o un agente reanudado tiene varios y se suman): suma tokens y coste, marca `ultimaActividad` y evalúa las alertas de coste y de Opus para poco con los tokens reales. Si es un `agent()` de Workflow, que no tiene `agent.report`, lo cierra ahí mismo según `reason` (completado, fallido o detenido). Nunca revive a un agente cerrado. |
+| `turn.complete` (sin `agentId`) | Turno de la conversación principal: refresca el estado de GitHub, como mucho una lectura por minuto (ver [GitHub en el panel](panel.md#cuándo-se-actualiza)). |
 | `turn.step` (con `agentId`) | Cada paso del bucle del subagente: marca `ultimaActividad`, como mucho una vez por minuto y agente. Es una señal de vida de respaldo. Además suma el coste de esa petición al acumulado y da la alerta de coste en vivo, si cruza un umbral. |
 | `tool.call` (con `tool: 'Agent'`) | Antes de lanzar un rol del plugin, inyecta `effort` del panel (nunca `model`) y guarda la decisión por `tool_use_id`, para que `agent.spawn` la recoja. Fork y agentes ajenos pasan sin tocar. |
-| `agent.report` | Fin del subagente: completado (o pregunta), fallido o detenido. Programa la despedida (`entregando` o `fallando`). Un informe tardío de un agente cerrado sin informe manda sobre ese cierre. |
+| `agent.report` | Fin del subagente: completado (o pregunta), fallido o detenido. Programa la despedida (`entregando` o `fallando`). Un informe tardío de un agente cerrado sin informe manda sobre ese cierre. Lanza el aviso si es el Director (entrega, falla o pregunta) o un agente `workflow-agentes:*` que pregunta: notificación o toast, y sonido (ver [Avisos y sonido](panel.md#avisos-y-sonido)). |
 | `session.measure` | Nueva medida de la sesión (contexto, límites): repinta la sección Uso y evalúa el aviso y el relevo automático del contexto. |
 | `session.state` | Cambio de estado de la sesión. Al quedar idle completa el relevo en curso (respaldo o `/clear`). |
-| `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. Barre los agentes inactivos (los que el motor ya no ve o terminó, y los que llevan 30 min sin señal) y rearma el reloj. No cierra todos los agentes, porque este evento también salta en recargas en caliente con agentes vivos. |
-| `session.end` | Cancela los timers, pasa el evento (`next(e)`) y, después, cierra como detenidos sin informe a los que seguían trabajando, si queda margen (`next.budget`). Con `reason: 'unload'` (plugin desactivado, agentes vivos) no barre. |
+| `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. Barre los agentes inactivos (los que el motor ya no ve o terminó, y los que llevan 30 min sin señal) y rearma el reloj. No cierra todos los agentes, porque este evento también salta en recargas en caliente con agentes vivos. Lee la configuración de modelos y las preferencias de avisos, y refresca GitHub. |
+| `session.end` | Cancela los timers (también el refresco diferido de GitHub), olvida el binario de `gh` y los avisos ya dados, pasa el evento (`next(e)`) y, después, cierra como detenidos sin informe a los que seguían trabajando, si queda margen (`next.budget`). Con `reason: 'unload'` (plugin desactivado, agentes vivos) no barre. |
 | `tool.call` (con `tool: 'mcp__workflow-agentes__guardar_relevo'`) | Llamadas a la herramienta del relevo. El resto pasa sin tocar. |
 | `classic.SessionStart` | Entrega el relevo guardado al empezar sesión (`clear` o `startup`). Con `startup`, `resume`, `clear` o `fork` cierra como sin informe a todos los que seguían trabajando. Solo `compact` no barre. |
 | `ui.render` sobre el `Pane` | Dibuja el panel. |
-| `command.run` | Los comandos `/agentes` y `/relevo`. |
+| `command.run` | Los comandos `/agentes` y `/relevo`. `/agentes` además lee la configuración de modelos y las preferencias de avisos, y refresca GitHub. |
 
 ### Estado
 
-Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código), con cinco átomos:
+Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código), con ocho átomos:
 
 - `ejecuciones` (clave `workflow-agentes.ejecuciones`): la lista de subagentes, con su estado, tokens y coste. Su contrato está en `types/index.d.ts`.
 - `pulso` (clave `workflow-agentes.pulso`): un contador que no guarda nada. Se incrementa para obligar al panel a repintarse.
 - `relevo` (clave `workflow-agentes.relevo`): la fase del relevo de sesión (`inactivo`, `pidiendo`, `guardado`, `limpiando`), cuándo cambió, la ruta del resumen y el token de la petición en curso.
 - `modelos` (clave `workflow-agentes.modelos`, shape `modelos-1`): el modelo y el esfuerzo por rol, en la forma `{ v: 1, roles }`. Es la copia que lee el panel y la que se muestra en el bloque Modelos.
 - `modelosAbierto` (clave `workflow-agentes.modelosAbierto`): si el bloque Modelos está desplegado.
+- `avisos` (clave `workflow-agentes.avisos`, shape `avisos-1`): las preferencias de sonido y notificaciones, en la forma `{ v: 1, sonido, notificaciones }`. Es la copia que lee el panel.
+- `github` (clave `workflow-agentes.github`, shape `github-1`): el estado de git y GitHub de la carpeta de trabajo, o `null` hasta la primera lectura. Lo escribe `refrescarGithub` en `register.tsx`.
+- `githubAbierto` (clave `workflow-agentes.githubAbierto`): si el bloque GitHub está desplegado.
 
-Si cambian los campos de `EjecucionAgente` de forma incompatible, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2, la 0.1.4 ni la 0.1.6: los campos nuevos `ultimaActividad`, `workflow` y `sinInforme` (0.1.1) y `esfuerzo`, `origenModelo`, `origenEsfuerzo`, `largoEncargo`, `alertaCoste` y `opusDeMas` (0.1.6) son opcionales y compatibles. Solo se sube si cambia la forma de forma incompatible.
+Si cambian los campos de `EjecucionAgente` de forma incompatible, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2, la 0.1.4, la 0.1.6 ni la 0.1.7: los campos nuevos `ultimaActividad`, `workflow` y `sinInforme` (0.1.1) y `esfuerzo`, `origenModelo`, `origenEsfuerzo`, `largoEncargo`, `alertaCoste` y `opusDeMas` (0.1.6) son opcionales y compatibles. Solo se sube si cambia la forma de forma incompatible.
 
 Los átomos se declaran con literales en cada archivo que los usa (`register.tsx` y `relevo-flujo.ts`), porque el motor lo exige.
 
@@ -97,13 +105,15 @@ El almacén del plugin (`store`) guarda además dos claves por proyecto, con el 
 
 Además hay una clave sin proyecto, `modelos`, con la configuración de modelo y esfuerzo por rol. La escribe `escribirConfig` en `register.tsx`. Las escrituras van en una cola (`colaEscrituras`), una detrás de otra. Mientras haya cambios sin terminar de guardar (`escriturasPendientes`), la lectura usa el átomo y no el store, para no pisar un cambio reciente. Si una escritura falla, sale un toast y el átomo conserva el cambio.
 
+También sin proyecto, la clave `avisos` guarda `{ v: 1, sonido, notificaciones }`. La escribe `cambiarAviso` en `register.tsx`, por la misma cola de escrituras. Mientras haya cambios sin guardar (`escriturasAvisos`), la lectura usa el átomo. El estado de GitHub no se guarda en el store: se lee con `$.process.run` en cada refresco y solo vive en el átomo `github`.
+
 `ui.render` lee `pulso` al empezar. Así el panel se repinta cuando cambia el contador, aunque no cambie la lista.
 
 ### Repintado en el tiempo
 
 Las fases visuales cambian con el tiempo, no solo con los eventos. Para que el panel cambie sin que llegue otro evento, `register.tsx` usa dos cosas de `$.clock`:
 
-- `$.clock.after(ms, …)`: un temporizador de un solo disparo. `agent.spawn` lo programa a `SOBRE_MS` (1,5 s), para pasar de "llegando" a "trabajando". `agent.report` lo programa a `DESPEDIDA_MS` (2,5 s), para quitar la fase "entregando" o "fallando". El temporizador hace `pulsar`, que incrementa `pulso`. Los temporizadores se guardan en un `Set` del módulo.
+- `$.clock.after(ms, …)`: un temporizador de un solo disparo. `agent.spawn` lo programa a `SOBRE_MS` (1,5 s), para pasar de "llegando" a "trabajando". `agent.report` lo programa a `DESPEDIDA_MS` (2,5 s), para quitar la fase "entregando" o "fallando". El temporizador hace `pulsar`, que incrementa `pulso`. Los temporizadores se guardan en un `Set` del módulo. El refresco diferido de GitHub también usa `$.clock.after`, pero se guarda aparte, en `githubDiferido`: si llega una petición antes de que pase el minuto desde la última lectura (o mientras hay una en curso), se programa un único temporizador para cuando se cumpla el minuto, y al dispararse llama a `refrescarGithub`.
 - `$.clock.every(60_000, …)`: un reloj de un minuto. Solo corre mientras haya actividad (algún agente en una fase visible). Se arma en `session.start`, al lanzar un agente, al recibir un informe y al cerrar un agente de Workflow en su `turn.complete`, siempre que haya actividad. En cada tick repinta, barre los agentes sin señal (ver [Agentes sin informe](#agentes-sin-informe-fantasmas)) y vuelve a comprobar la actividad: si ya no hay ningún agente visible ni pregunta vigente, se cancela solo, y se rearma con el siguiente agente. `session.end` cancela también todos los timers (`reiniciarTemporizadores`). Los timers son del módulo, así que se comparten entre sesiones (limitación conocida). Así las horas y duraciones se actualizan sin gastar un timer cuando no hay nada.
 
 Si `$.clock` falla, `repintarEn` y `armarReloj` lo ignoran: el panel sigue funcionando, solo sin animación ni refresco de minutos.
@@ -197,7 +207,9 @@ Los tests de estas funciones están en `tests/`. Las reglas de colgado, las fase
 - `EjecucionAgente.alertaCoste`: nivel de coste ya avisado, `'aviso'` o `'alerta'`. Así no se repite un aviso.
 - `EjecucionAgente.opusDeMas`: `true` si ya saltó la alerta de Opus para poco.
 - `FaseRelevo`: `inactivo`, `pidiendo`, `guardado` y `limpiando`.
-- `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso`, `relevo`, `modelos` y `modelosAbierto`.
+- `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso`, `relevo`, `modelos`, `modelosAbierto`, `avisos`, `github` y `githubAbierto`.
+- `PluginState['workflow-agentes'].avisos`: `{ v: 1; sonido: boolean; notificaciones: boolean }`.
+- `PluginState['workflow-agentes'].github`: el estado de la carpeta (rama, cambios sin commit, adelante y detrás), `gh` (`ok`, `sin-gh`, `sin-auth`, `sin-pr`, `error` o `sin-rama`) y, si hay PR, su número, título, estado, checks y si se puede fusionar. `null` hasta la primera lectura.
 
 Los campos nuevos de `EjecucionAgente` son opcionales. Por eso el shape de `ejecuciones` sigue en `ejecuciones-3`.
 

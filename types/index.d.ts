@@ -68,8 +68,37 @@ declare module 'claude-code' {
       pulso: number
       /** Modelo y esfuerzo ajustados por rol desde el panel. */
       modelos: Shaped<{ v: 1; roles: Record<string, { modelo?: string; esfuerzo?: string }> }>
+      /** Avisos (sonido y notificación) activados desde el panel. */
+      avisos: Shaped<{ v: 1; sonido: boolean; notificaciones: boolean }>
       /** Si la sección de modelos del panel está desplegada. */
       modelosAbierto: boolean
+      /** Estado de git y GitHub de la carpeta de trabajo (null hasta la primera lectura). */
+      github: Shaped<{
+        at: number
+        esRepo: boolean
+        rama?: string
+        cambios: number
+        adelante: number
+        detras: number
+        gh: 'ok' | 'sin-gh' | 'sin-auth' | 'sin-pr' | 'error' | 'sin-rama'
+        pr?: {
+          numero: number
+          titulo: string
+          url: string
+          estado: 'OPEN' | 'CLOSED' | 'MERGED'
+          borrador: boolean
+          mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
+          checks: {
+            pasando: number
+            fallando: number
+            pendientes: number
+            total: number
+            estado: 'pasando' | 'fallando' | 'pendientes' | 'sin-checks'
+          }
+        }
+      } | null>
+      /** Si la sección de GitHub del panel está desplegada. */
+      githubAbierto: boolean
       /** Relevo de sesión: fase actual y, si se guardó, cuándo, dónde y si llevaba resumen. */
       relevo: {
         fase: FaseRelevo

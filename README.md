@@ -63,7 +63,7 @@ El detalle del enrutado y del escalado está en [docs/enrutado-de-fallos.md](doc
 
 ## El panel
 
-El panel tiene cinco secciones: **Uso** (límites de la suscripción y contexto), **Ahora** (el árbol de agentes), **Historial**, **Tokens y coste** y **Modelos** (un bloque plegable al final).
+El panel tiene siete secciones, de arriba abajo: **Uso** (límites de la suscripción y contexto), **Ahora** (el árbol de agentes), **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub** (un bloque plegable con la rama, la PR y sus checks), **Modelos** (un bloque plegable) y **Avisos** (sonido y notificaciones).
 
 En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él en forma de árbol. Cada agente tiene su muñequito con una herramienta propia (megáfono, lupa, portátil, probeta...): se pone a trabajar al llegar, levanta la mano cuando pregunta y lanza un avión de papel al entregar. En terminal se dibuja con texto; en el escritorio, VS Code y el móvil, con SVG animado.
 
@@ -94,6 +94,8 @@ Sesión completa según Claude Code: ~$0,61
 Los costes son **estimaciones** con los precios públicos de la API; si usas un plan de suscripción, Bedrock o Vertex, lo que pagas es otra cosa. Más en [docs/panel.md](docs/panel.md).
 
 **Modelos** deja elegir el modelo y el esfuerzo de cada agente desde el panel, sin editar archivos. El cambio vale desde el siguiente agente lanzado y se guarda por usuario. Las **alertas de coste** avisan con un toast y una marca cuando un agente supera 1 $ (coste alto) o 3 $ (coste muy alto), y cuando Opus parece excesivo para una tarea pequeña. Detalle en [Modelos](docs/panel.md#modelos) y [Alertas de coste](docs/panel.md#alertas-de-coste).
+
+**Avisos** lanza una notificación del sistema y un sonido cuando el Director entrega, falla o pregunta, y cuando un agente del equipo pregunta. Se pueden apagar el sonido y las notificaciones desde el panel. **GitHub** muestra la rama, los cambios sin commit y la PR con sus checks, si tienes `gh` instalado. Y **Tokens y coste** dice cuánto se ahorra frente a hacer todo con Opus. Detalle en [GitHub en el panel](docs/panel.md#github-en-el-panel), [Avisos y sonido](docs/panel.md#avisos-y-sonido) y [Ahorro estimado](docs/panel.md#ahorro-estimado).
 
 ## Relevo de sesión
 
