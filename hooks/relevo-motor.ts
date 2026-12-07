@@ -25,14 +25,19 @@ export function claveUltimoRelevo(cwd: string): string {
   return 'relevo-ultimo:' + hashCorto(normalizarCwd(cwd))
 }
 
-export async function baseRelevos($: DolarRelevo): Promise<string> {
+/** Carpeta de datos del plugin: `<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes`. */
+export async function carpetaPlugin($: Pick<CoreEngineInterface, 'env'>): Promise<string> {
   const config = await $.env.get('CLAUDE_CONFIG_DIR')
   let raiz = config
   if (!raiz) {
     const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '.'
     raiz = `${home}/.claude`
   }
-  return `${raiz.replace(/\\/g, '/').replace(/\/+$/, '')}/workflow-agentes/relevos`
+  return `${raiz.replace(/\\/g, '/').replace(/\/+$/, '')}/workflow-agentes`
+}
+
+export async function baseRelevos($: DolarRelevo): Promise<string> {
+  return `${await carpetaPlugin($)}/relevos`
 }
 
 export async function estadoRepo($: DolarRelevo): Promise<EstadoRepo> {

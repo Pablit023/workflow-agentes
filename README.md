@@ -17,6 +17,7 @@ Plugin de Claude Code con un equipo de agentes coordinados por un **Director**, 
 | `/workflow-agentes:workflow <tarea>` | Entrega la tarea al Director, que la divide y la reparte entre el equipo. |
 | `/agentes` | Abre el panel del equipo (se abre solo la primera vez que trabaja un agente del workflow). |
 | `/relevo` | Pide a Claude un resumen de la sesión, lo guarda y empieza una sesión limpia. Ver [Relevo de sesión](#relevo-de-sesión). |
+| `/agentes-informe` | Guarda el historial de agentes de la sesión como informe Markdown. Ver [Informe del historial](#informe-del-historial). |
 
 Los comandos de un plugin llevan su nombre delante: escribe `/workflow-agentes` y el menú te muestra lo que trae. Si acabas de instalarlo, abre una sesión nueva (o reinicia la app) para que aparezca.
 
@@ -63,9 +64,15 @@ El detalle del enrutado y del escalado está en [docs/enrutado-de-fallos.md](doc
 
 ## El panel
 
-El panel tiene siete secciones, de arriba abajo: **Uso** (límites de la suscripción y contexto), **Ahora** (el árbol de agentes), **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub** (un bloque plegable con la rama, la PR y sus checks), **Modelos** (un bloque plegable) y **Avisos** (sonido y notificaciones).
+El panel tiene ocho secciones, de arriba abajo: **Uso** (límites de la suscripción y contexto), **Ahora** (el árbol de agentes), **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub** (un bloque plegable con la rama, la PR y sus checks), **Tablero** (un bloque plegable con las últimas notas del equipo), **Modelos** (un bloque plegable) y **Avisos** (sonido y notificaciones).
 
 En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él en forma de árbol. Cada agente tiene su muñequito con una herramienta propia (megáfono, lupa, portátil, probeta...): se pone a trabajar al llegar, levanta la mano cuando pregunta y lanza un avión de papel al entregar. En terminal se dibuja con texto; en el escritorio, VS Code y el móvil, con SVG animado.
+
+![Árbol de agentes del panel: el Director con cinco subagentes en distintas fases](docs/images/arbol.svg)
+
+![Los ocho personajes del equipo, uno por rol](docs/images/personajes.svg)
+
+Estas imágenes se generan con el código real de los muñequitos; para regenerarlas: `node scripts/generar-imagenes.mjs` (node 22.6 o superior; en 22.6-23.5 añade `--experimental-strip-types`).
 
 ```
 Uso · 12:41
@@ -97,14 +104,28 @@ Los costes son **estimaciones** con los precios públicos de la API; si usas un 
 
 **Avisos** lanza una notificación del sistema y un sonido cuando el Director entrega, falla o pregunta, y cuando un agente del equipo pregunta. Se pueden apagar el sonido y las notificaciones desde el panel. **GitHub** muestra la rama, los cambios sin commit y la PR con sus checks, si tienes `gh` instalado. Y **Tokens y coste** dice cuánto se ahorra frente a hacer todo con Opus. Detalle en [GitHub en el panel](docs/panel.md#github-en-el-panel), [Avisos y sonido](docs/panel.md#avisos-y-sonido) y [Ahorro estimado](docs/panel.md#ahorro-estimado).
 
+**Tablero** es una lista compartida de notas cortas (decisiones, archivos, avisos) que el Director y los subagentes dejan y leen con la herramienta `mcp__workflow-agentes__tablero`. Si dos agentes activos editan el mismo archivo, el panel avisa con un toast y una marca "⚠ mismo archivo". Detalle en [Tablero compartido](docs/panel.md#tablero-compartido).
+
+## Contexto automático
+
+Al lanzar un subagente del equipo, el plugin añade al encargo un bloque `<contexto-workflow-agentes>` con la carpeta, la rama y hasta 5 notas del tablero relevantes para ese archivo o esa sesión. Es contexto, no instrucciones, y no se añade al reanudar un agente. Detalle en [Contexto automático](docs/panel.md#contexto-automático).
+
+## Ajustes
+
+Los umbrales se cambian desde `/config`, sin editar archivos: coste de aviso y de alerta, límite de contexto, minutos de inactividad de los agentes, relevo automático y umbrales de contexto. Un valor no válido vuelve al de por defecto. Lista completa en [Ajustes](docs/panel.md#ajustes).
+
+## Informe del historial
+
+`/agentes-informe`, o el botón "Informe: guardar historial en Markdown" del panel, escribe en `<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes/informes/` un `.md` con una fila por ejecución (agente, tarea, modelo, duración, tokens, coste y estado), los totales y el ahorro frente a Opus. La ruta sale en un toast. Detalle en [Informe del historial](docs/panel.md#informe-del-historial).
+
 ## Relevo de sesión
 
 Cuando el contexto se llena, el plugin guarda un resumen de la sesión para seguir el trabajo en una sesión limpia, sin perder la tarea, lo hecho ni lo pendiente.
 
-- **Al 80 %**: aparece un aviso (una vez por sesión) y la fila Contexto del panel dice `· relevo pronto`.
-- **Al 95 %**: la fila dice `· relevo necesario`.
+- **Al 80 %** (`umbralAvisoPct`): aparece un aviso (una vez por sesión) y la fila Contexto del panel dice `· relevo pronto`.
+- **Al 95 %** (`umbralRelevoPct`): la fila dice `· relevo necesario`.
 - **Relevo manual**: escribe `/relevo` o pulsa el botón "Relevo: resumir y empezar sesión limpia" del panel (tecla `r`). Si hay un turno en marcha, pide esperar a que termine y volver a pulsar.
-- **Relevo automático**: solo en el terminal, con la sesión libre y sin agentes trabajando, al 95 % o más. Ocurre una vez por sesión y no se repite en el mismo proyecto durante 10 minutos.
+- **Relevo automático**: solo en el terminal, con la sesión libre y sin agentes trabajando, al 95 % o más. Ocurre una vez por sesión y no se repite en el mismo proyecto durante 10 minutos. Se apaga con `relevoAutomatico` en `/config`; el manual sigue funcionando.
 
 Al relevar:
 

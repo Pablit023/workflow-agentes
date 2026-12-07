@@ -21,16 +21,25 @@ export const OPUS_SALIDA_MINIMA = 800
 export type NivelAlerta = 'aviso' | 'alerta'
 
 /** Nivel que corresponde a un coste: <1 nada, [1,3) aviso, >=3 alerta. */
-export function nivelCoste(usd?: number): NivelAlerta | undefined {
-  if (usd === undefined || !(usd >= UMBRAL_COSTE_AVISO)) return undefined
-  return usd >= UMBRAL_COSTE_ALERTA ? 'alerta' : 'aviso'
+export function nivelCoste(
+  usd?: number,
+  umbralAviso = UMBRAL_COSTE_AVISO,
+  umbralAlerta = UMBRAL_COSTE_ALERTA,
+): NivelAlerta | undefined {
+  if (usd === undefined || !(usd >= umbralAviso)) return undefined
+  return usd >= umbralAlerta ? 'alerta' : 'aviso'
 }
 
 const ORDEN: Record<NivelAlerta, number> = { aviso: 1, alerta: 2 }
 
 /** Nivel nuevo solo si es mayor que el ya avisado; si no, undefined (no repetir avisos). */
-export function subeAlerta(previa: NivelAlerta | undefined, usd: number): NivelAlerta | undefined {
-  const nivel = nivelCoste(usd)
+export function subeAlerta(
+  previa: NivelAlerta | undefined,
+  usd: number,
+  umbralAviso = UMBRAL_COSTE_AVISO,
+  umbralAlerta = UMBRAL_COSTE_ALERTA,
+): NivelAlerta | undefined {
+  const nivel = nivelCoste(usd, umbralAviso, umbralAlerta)
   if (!nivel) return undefined
   if (previa && ORDEN[nivel] <= ORDEN[previa]) return undefined
   return nivel

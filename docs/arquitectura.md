@@ -25,9 +25,14 @@ hooks/
   avisos.ts           avisos y sonido: lógica pura (motivos, textos, WAV, preferencias)
   github.ts           estado de GitHub: lógica pura (parseo de git y gh, checks, textos)
   github-motor.ts     estado de GitHub: E/S con $.process.run (git y gh, sin shell)
+  ajustes.ts          ajustes de /config: lógica pura (valores por defecto, validación, coherencia)
+  tablero.ts          tablero compartido: lógica pura (notas, FIFO, contexto, colisiones)
+  tablero-motor.ts    tablero compartido: E/S (store, herramienta y contexto al lanzar)
+  informe.ts          informe del historial: lógica pura (tabla, totales, nombre del archivo)
 types/index.d.ts      contrato del estado que guarda el panel
+scripts/              comprobar-modelos.mjs (CI) y generar-imagenes.mjs (docs/images)
 tests/                tests del panel (claude plugin test); cada módulo tiene los suyos
-                      (relevo*, modelos*, alertas*, ahorro*, avisos*, github*)
+                      (relevo*, modelos*, alertas*, ahorro*, avisos*, github*, ajustes*, tablero*, informe*)
 ```
 
 ## Agentes
@@ -72,7 +77,9 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 | `turn.step` (con `agentId`) | Cada paso del bucle del subagente: marca `ultimaActividad`, como mucho una vez por minuto y agente. Es una señal de vida de respaldo. Además suma el coste de esa petición al acumulado y da la alerta de coste en vivo, si cruza un umbral. |
 | `tool.call` (con `tool: 'Agent'`) | Antes de lanzar un rol del plugin, inyecta `effort` del panel (nunca `model`) y guarda la decisión por `tool_use_id`, para que `agent.spawn` la recoja. Fork y agentes ajenos pasan sin tocar. |
 | `agent.report` | Fin del subagente: completado (o pregunta), fallido o detenido. Programa la despedida (`entregando` o `fallando`). Un informe tardío de un agente cerrado sin informe manda sobre ese cierre. Lanza el aviso si es el Director (entrega, falla o pregunta) o un agente `workflow-agentes:*` que pregunta: notificación o toast, y sonido (ver [Avisos y sonido](panel.md#avisos-y-sonido)). |
-| `session.measure` | Nueva medida de la sesión (contexto, límites): repinta la sección Uso y evalúa el aviso y el relevo automático del contexto. |
+| `tool.call` (con `tool: 'mcp__workflow-agentes__tablero'`) | Atiende la herramienta del tablero (`escribir` o `leer`) y actualiza la copia del panel. El autor es el rol del agente que llama. |
+| `command.run` (`agentes-informe`) | Guarda el informe del historial en `informes/` y devuelve la ruta en un toast (ver [Informe del historial](panel.md#informe-del-historial)). |
+| `session.measure` | Nueva medida de la sesión (contexto, límites): repinta la sección Uso y evalúa el aviso y el relevo automático del contexto, con los umbrales de los ajustes. |
 | `session.state` | Cambio de estado de la sesión. Al quedar idle completa el relevo en curso (respaldo o `/clear`). |
 | `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. Barre los agentes inactivos (los que el motor ya no ve o terminó, y los que llevan 30 min sin señal) y rearma el reloj. No cierra todos los agentes, porque este evento también salta en recargas en caliente con agentes vivos. Lee la configuración de modelos y las preferencias de avisos, y refresca GitHub. |
 | `session.end` | Cancela los timers (también el refresco diferido de GitHub), olvida el binario de `gh` y los avisos ya dados, pasa el evento (`next(e)`) y, después, cierra como detenidos sin informe a los que seguían trabajando, si queda margen (`next.budget`). Con `reason: 'unload'` (plugin desactivado, agentes vivos) no barre. |
@@ -83,7 +90,7 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 
 ### Estado
 
-Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código), con ocho átomos:
+Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estado de sesión del host (sobrevive a una recarga del código). Los átomos son:
 
 - `ejecuciones` (clave `workflow-agentes.ejecuciones`): la lista de subagentes, con su estado, tokens y coste. Su contrato está en `types/index.d.ts`.
 - `pulso` (clave `workflow-agentes.pulso`): un contador que no guarda nada. Se incrementa para obligar al panel a repintarse.
@@ -93,6 +100,9 @@ Los datos se guardan con `atom`, `read` y `update` de `claude-code`, en el estad
 - `avisos` (clave `workflow-agentes.avisos`, shape `avisos-1`): las preferencias de sonido y notificaciones, en la forma `{ v: 1, sonido, notificaciones }`. Es la copia que lee el panel.
 - `github` (clave `workflow-agentes.github`, shape `github-1`): el estado de git y GitHub de la carpeta de trabajo, o `null` hasta la primera lectura. Lo escribe `refrescarGithub` en `register.tsx`.
 - `githubAbierto` (clave `workflow-agentes.githubAbierto`): si el bloque GitHub está desplegado.
+- `tablero` (clave `workflow-agentes.tablero`, shape `tablero-1`): las últimas notas del tablero, que lee la sección Tablero del panel.
+- `tableroAbierto` (clave `workflow-agentes.tableroAbierto`): si el bloque Tablero está desplegado.
+- `colisiones` (clave `workflow-agentes.colisiones`): los archivos que dos agentes activos están editando, para la marca "⚠ mismo archivo" y el toast.
 
 Si cambian los campos de `EjecucionAgente` de forma incompatible, se sube la etiqueta `shape` del átomo para descartar lo que guardó la versión anterior. Desde la 0.1.1 la etiqueta es `ejecuciones-3`, sin cambios en la 0.1.2, la 0.1.4, la 0.1.6 ni la 0.1.7: los campos nuevos `ultimaActividad`, `workflow` y `sinInforme` (0.1.1) y `esfuerzo`, `origenModelo`, `origenEsfuerzo`, `largoEncargo`, `alertaCoste` y `opusDeMas` (0.1.6) son opcionales y compatibles. Solo se sube si cambia la forma de forma incompatible.
 
@@ -102,6 +112,7 @@ El almacén del plugin (`store`) guarda además dos claves por proyecto, con el 
 
 - `relevo:<hash>`: el registro del último relevo (ruta, instante, si está entregado y si llevaba resumen). Es lo que lee la entrega al empezar sesión.
 - `relevo-ultimo:<hash>`: el instante del último relevo, para el enfriamiento de 10 minutos del automático.
+- `tablero:<hash>`: las notas del tablero del proyecto (máximo 50, unos 30 KB, purga de las de más de 7 días). Cada nota guarda su autor, su sesión y su instante. Lo escribe `tablero-motor.ts`, y `register.tsx` lo copia al átomo `tablero`.
 
 Además hay una clave sin proyecto, `modelos`, con la configuración de modelo y esfuerzo por rol. La escribe `escribirConfig` en `register.tsx`. Las escrituras van en una cola (`colaEscrituras`), una detrás de otra. Mientras haya cambios sin terminar de guardar (`escriturasPendientes`), la lectura usa el átomo y no el store, para no pisar un cambio reciente. Si una escritura falla, sale un toast y el átomo conserva el cambio.
 
@@ -160,6 +171,17 @@ La sección "Ahora" dibuja un árbol: el Director en la raíz y, debajo, los sub
 - `lineasArbol(arbol)`: función pura. Aplana el árbol en profundidad y devuelve el prefijo de dibujo (`├─`, `└─`, `│`) de cada fila.
 - `estiloAgente(tipo)` y `ESTILOS`: icono y color por tipo de agente. Los tipos ajenos al plugin usan el estilo neutro.
 
+### Ajustes
+
+`userConfig` de `.claude-plugin/plugin.json` declara los ajustes, que se editan desde `/config`. `hooks/ajustes.ts` guarda `AJUSTES_POR_DEFECTO`, valida cada valor (si no es válido, vuelve al por defecto de esa clave) y corrige las parejas incoherentes (`costeAlertaUsd` ≤ `costeAvisoUsd`, `umbralRelevoPct` ≤ `umbralAvisoPct`). `fijarAjustes` guarda la copia activa en el módulo, y `ajustesActuales()` la lee: el panel, el relevo y la inactividad de los agentes la usan. Al cambiar la configuración, el plugin se recarga. `scripts/comprobar-modelos.mjs` comprueba en la CI que `userConfig` y `AJUSTES_POR_DEFECTO` tienen los mismos valores por defecto.
+
+### Tablero y contexto
+
+- `hooks/tablero.ts` es lógica pura: valida las notas (texto ≤ 500 caracteres, hasta 10 archivos), mantiene la lista FIFO de 50 notas, recorta a unos 30 KB, elige las notas relevantes (por ruta, luego por sesión, luego recientes), arma el bloque `<contexto-workflow-agentes>` (máximo 1200 caracteres) y detecta colisiones entre agentes activos.
+- `hooks/tablero-motor.ts` hace la E/S: la clave `tablero:<hash>` del store, la herramienta `mcp__workflow-agentes__tablero` y la lectura para el contexto.
+- En `agent.spawn`, un agente del plugin que no se reanuda recibe el bloque de contexto al final del prompt. El panel sigue midiendo el encargo original.
+- Las ediciones (`Edit` y `Write`) de los subagentes activos alimentan el mapa de colisiones. Las del Director cuentan solo si son posteriores al inicio del subagente.
+
 ### Modelos y alertas
 
 El modelo y el esfuerzo del panel se aplican en dos eventos que comparten `tool_use_id`:
@@ -207,7 +229,7 @@ Los tests de estas funciones están en `tests/`. Las reglas de colgado, las fase
 - `EjecucionAgente.alertaCoste`: nivel de coste ya avisado, `'aviso'` o `'alerta'`. Así no se repite un aviso.
 - `EjecucionAgente.opusDeMas`: `true` si ya saltó la alerta de Opus para poco.
 - `FaseRelevo`: `inactivo`, `pidiendo`, `guardado` y `limpiando`.
-- `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso`, `relevo`, `modelos`, `modelosAbierto`, `avisos`, `github` y `githubAbierto`.
+- `PluginState['workflow-agentes']`: los átomos `ejecuciones`, `pulso`, `relevo`, `modelos`, `modelosAbierto`, `avisos`, `github`, `githubAbierto`, `tablero`, `tableroAbierto` y `colisiones`.
 - `PluginState['workflow-agentes'].avisos`: `{ v: 1; sonido: boolean; notificaciones: boolean }`.
 - `PluginState['workflow-agentes'].github`: el estado de la carpeta (rama, cambios sin commit, adelante y detrás), `gh` (`ok`, `sin-gh`, `sin-auth`, `sin-pr`, `error` o `sin-rama`) y, si hay PR, su número, título, estado, checks y si se puede fusionar. `null` hasta la primera lectura.
 
@@ -219,7 +241,7 @@ Cuando el contexto llega al 95 %, el plugin guarda un resumen de la sesión y la
 
 ### Módulos
 
-- `hooks/relevo.ts`: sin motor. Umbrales (`UMBRAL_AVISO` 80, `UMBRAL_RELEVO` 95), caducidad (7 días), enfriamiento (10 min), esquema de la herramienta, `componerRelevo`, `marcoEntrega`, `debeEntregar`, `debeRelevarAuto` y `avisoContexto`.
+- `hooks/relevo.ts`: sin motor. Umbrales por defecto (`UMBRAL_AVISO` 80, `UMBRAL_RELEVO` 95; el plugin usa los de `hooks/ajustes.ts` si se cambian), caducidad (7 días), enfriamiento (10 min), esquema de la herramienta, `componerRelevo`, `marcoEntrega`, `debeEntregar`, `debeRelevarAuto` y `avisoContexto`.
 - `hooks/relevo-motor.ts`: E/S. `guardarRelevo` escribe el `.md` y el registro; `leerRelevoPendiente` y `marcarEntregado` gestionan la entrega; `estadoRepo` ejecuta `git rev-parse` y `git status --porcelain`.
 - `hooks/relevo-flujo.ts`: orquestación. `iniciarRelevo`, `atenderHerramienta`, `alCambiarEstado`, `evaluarRelevo` y `entregaPendiente`. Las variables del módulo (token de la petición, enfriamiento en memoria, avisos ya dados) no sobreviven a una recarga; el átomo `relevo` sí.
 

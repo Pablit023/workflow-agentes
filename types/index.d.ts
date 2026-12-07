@@ -72,6 +72,12 @@ declare module 'claude-code' {
       avisos: Shaped<{ v: 1; sonido: boolean; notificaciones: boolean }>
       /** Si la sección de modelos del panel está desplegada. */
       modelosAbierto: boolean
+      /** Últimas notas del tablero compartido (la copia completa vive en $.store). */
+      tablero: Shaped<{ id: string; texto: string; archivos?: string[]; autor: string; agentId?: string; sesion?: string; ts: number }[]>
+      /** Si la sección del tablero del panel está desplegada. */
+      tableroAbierto: boolean
+      /** Ids de agentes que editan un archivo que otro agente activo también editó. */
+      colisiones: string[]
       /** Estado de git y GitHub de la carpeta de trabajo (null hasta la primera lectura). */
       github: Shaped<{
         at: number

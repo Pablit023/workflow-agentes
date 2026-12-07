@@ -5,6 +5,22 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.9] - 2026-12-07
+
+### Añadido
+
+- Tablero compartido entre el Director y los subagentes: la herramienta `mcp__workflow-agentes__tablero` deja o lee notas cortas (`accion` `escribir` o `leer`). Se guarda por proyecto, con la sesión en cada nota, y la sección plegable "Tablero" del panel muestra las últimas 5 (#47).
+- Aviso de colisión: si dos agentes activos editan el mismo archivo con Edit o Write, sale un toast y una marca "⚠ mismo archivo" en sus nodos mientras sigan trabajando (#47).
+- Contexto automático para los subagentes del equipo: al lanzarlos, el encargo recibe un bloque `<contexto-workflow-agentes>` con la carpeta, la rama y hasta 5 notas relevantes del tablero. No se añade en las reanudaciones (parte de #44).
+- Ajustes del plugin en `/config`: coste de aviso y de alerta, límite de contexto, minutos de inactividad, relevo automático y umbrales de contexto (#48).
+- Informe del historial: el comando `/agentes-informe` y el botón "Informe: guardar historial en Markdown" escriben una tabla por ejecución con totales, coste y ahorro frente a Opus (#49).
+- Generador de imágenes de la documentación: `scripts/generar-imagenes.mjs` regenera `docs/images/*.svg` a partir de los muñequitos del panel (#50).
+
+### Cambiado
+
+- Los umbrales de coste (1 $ y 3 $), el límite de contexto (400k) y los umbrales de contexto (80 % y 95 %) pasan a ser ajustes. Sus valores por defecto no cambian (#48).
+- `scripts/comprobar-modelos.mjs` también comprueba que los valores por defecto de `userConfig` coinciden con `AJUSTES_POR_DEFECTO` (#48).
+
 ## [0.1.8] - 2026-12-07
 
 ### Cambiado
@@ -100,6 +116,7 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - Nombre real del comando `/workflow-agentes:workflow` (#13, PR #14).
 
+[0.1.9]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Pablit023/workflow-agentes/compare/v0.1.5...v0.1.6
