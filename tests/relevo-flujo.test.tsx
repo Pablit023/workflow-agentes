@@ -42,6 +42,8 @@ type Opts = {
   drop?: string
   /** `command.run` rechaza. */
   clearFalla?: boolean
+  /** Variables de entorno extra (además de HOME). */
+  env?: Record<string, string>
 }
 
 // El `$` de los tests no expone env ni session.cwd: se simula con un objeto que registra las llamadas.
@@ -93,7 +95,7 @@ function flujo(o: Opts = {}) {
         rateLimits: [],
       }),
     },
-    env: { get: async (n: string) => (n === 'HOME' ? '/h' : undefined) },
+    env: { get: async (n: string) => (n === 'HOME' ? '/h' : o.env?.[n]) },
     process: {
       run: async (argv: readonly string[]) => ({
         exitCode: 0,
@@ -398,12 +400,45 @@ test('entregaPendiente: con 8 días está caducado', async () => {
   expect(await entregaPendiente(m.$, 'clear')).toBeUndefined()
 })
 
-test('entregaPendiente: sin relevo guardado o con surfaces vacías no entrega', async () => {
+const CLAVE_DIAGNOSTICO = 'relevo-entrega:' + hashCorto(normalizarCwd(CWD))
+
+function diagnostico(m: ReturnType<typeof flujo>) {
+  return m.guardado.get(CLAVE_DIAGNOSTICO) as { motivo: string; source: string; entrada?: string } | undefined
+}
+
+test('entregaPendiente: sin relevo guardado o sin persona (claude -p) no entrega', async () => {
   const m = flujo()
   expect(await entregaPendiente(m.$, 'clear')).toBeUndefined()
-  const v = flujo({ superficies: [] })
+  expect(diagnostico(m)?.motivo).toBe('sin-relevo')
+  const v = flujo({ superficies: [], env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } })
   await relevoGuardadoHace(v, HORA)
-  expect(await entregaPendiente(v.$, 'clear')).toBeUndefined()
+  expect(await entregaPendiente(v.$, 'startup')).toBeUndefined()
+  expect(diagnostico(v)).toMatchObject({ motivo: 'sin-persona', source: 'startup', entrada: 'sdk-cli' })
+  // No se lo queda: sigue pendiente para la siguiente sesión con persona.
+  expect((v.guardado.get(CLAVE_REGISTRO) as { entregado: boolean }).entregado).toBe(false)
+})
+
+test('entregaPendiente: en la app de escritorio entrega aunque surfaces aún esté vacío', async () => {
+  const m = flujo({ superficies: [], env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } })
+  await relevoGuardadoHace(m, HORA)
+  const texto = await entregaPendiente(m.$, 'startup')
+  expect(texto).toContain('<relevo-anterior>')
+  expect(diagnostico(m)).toMatchObject({ motivo: 'entregado', entrada: 'claude-desktop' })
+  expect(await entregaPendiente(m.$, 'startup')).toBeUndefined()
+  expect(diagnostico(m)?.motivo).toBe('sin-relevo')
+})
+
+test('entregaPendiente: una sesión atendida sin superficie también recibe el relevo', async () => {
+  const m = flujo({ superficies: [], env: { CLAUDE_CODE_SESSION_ATTENDED: '1' } })
+  await relevoGuardadoHace(m, HORA)
+  expect(await entregaPendiente(m.$, 'clear')).toContain('<relevo-anterior>')
+})
+
+test('entregaPendiente: un resume no entrega y lo anota como origen', async () => {
+  const m = flujo()
+  await relevoGuardadoHace(m, HORA)
+  expect(await entregaPendiente(m.$, 'resume')).toBeUndefined()
+  expect(diagnostico(m)?.motivo).toBe('origen')
 })
 
 test('register real: session.start registra /relevo y classic.SessionStart añade additionalContext', async ($, on) => {

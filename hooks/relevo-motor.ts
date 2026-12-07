@@ -25,6 +25,11 @@ export function claveUltimoRelevo(cwd: string): string {
   return 'relevo-ultimo:' + hashCorto(normalizarCwd(cwd))
 }
 
+/** Clave del store con el resultado del último intento de entrega (diagnóstico). */
+export function claveDiagnosticoEntrega(cwd: string): string {
+  return 'relevo-entrega:' + hashCorto(normalizarCwd(cwd))
+}
+
 /** Carpeta de datos del plugin: `<CLAUDE_CONFIG_DIR o ~/.claude>/workflow-agentes`. */
 export async function carpetaPlugin($: Pick<CoreEngineInterface, 'env'>): Promise<string> {
   const config = await $.env.get('CLAUDE_CONFIG_DIR')

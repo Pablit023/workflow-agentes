@@ -156,6 +156,25 @@ export function marcoEntrega(texto: string, at: number): string {
   )
 }
 
+/** Puntos de entrada de Claude Code en los que hay una persona delante aunque aún no haya superficie. */
+const ENTRADAS_CON_PERSONA = ['cli', 'claude-desktop', 'claude-vscode']
+
+/**
+ * ¿Hay una persona al otro lado al empezar la sesión? En la terminal `surfaces()` ya trae
+ * 'terminal'; la app de escritorio y VS Code arrancan Claude Code por el SDK y su superficie se
+ * conecta después, así que al empezar `surfaces()` está vacío: ahí lo dicen las variables de
+ * entorno. Un `claude -p` o un script del SDK no cumplen nada de esto y no se quedan el relevo.
+ */
+export function hayPersona(e: {
+  superficies: readonly string[]
+  atendida?: string
+  entrada?: string
+}): boolean {
+  if (e.superficies.length > 0) return true
+  if (e.atendida === '1') return true
+  return e.entrada !== undefined && ENTRADAS_CON_PERSONA.includes(e.entrada)
+}
+
 export function debeEntregar(
   r: RegistroRelevo | undefined,
   ahora: number,

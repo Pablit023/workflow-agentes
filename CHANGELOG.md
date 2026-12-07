@@ -5,6 +5,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.10] - 2026-12-07
+
+### Corregido
+
+- El relevo no se entregaba en la app de escritorio ni en VS Code: al empezar la sesión `surfaces()` aún está vacío y la entrega se descartaba en silencio. Ahora también cuentan `CLAUDE_CODE_ENTRYPOINT` y `CLAUDE_CODE_SESSION_ATTENDED`, y cada intento anota su motivo en `relevo-entrega:<hash>` (#56).
+
 ## [0.1.9] - 2026-12-07
 
 ### Añadido
