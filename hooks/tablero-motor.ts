@@ -4,7 +4,7 @@ import type { CoreEngineInterface } from 'claude-code'
 
 import { hashCorto, normalizarCwd } from './relevo'
 import {
-  AUTOR_DIRECTOR,
+  AUTOR_PRINCIPAL,
   purgarAntiguas,
   ESQUEMA_TABLERO,
   NOMBRE_TABLERO,
@@ -162,7 +162,7 @@ export async function atenderTablero(
   if (e.accion !== 'escribir') return { respuesta: { deny: "`accion` debe ser 'escribir' o 'leer'." } }
   const valida = validarNota(e)
   if (!valida) return { respuesta: { deny: 'Nota inválida: `texto` debe ser un texto no vacío.' } }
-  let autor = AUTOR_DIRECTOR
+  let autor = AUTOR_PRINCIPAL
   if (e.agentId) {
     try {
       autor = (await rolDe(e.agentId)) || 'subagente'

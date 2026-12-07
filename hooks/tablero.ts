@@ -15,8 +15,13 @@ export const MAX_BYTES_TABLERO = 30_000
 export const MAX_CONTEXTO = 1200
 /** Las notas más viejas se descartan (7 días). */
 export const MAX_EDAD_NOTA_MS = 7 * 24 * 60 * 60 * 1000
-/** Autor de lo que escribe el bucle principal. */
+/** Id del bucle principal en el mapa de colisiones (se muestra como "Director"). */
 export const AUTOR_DIRECTOR = 'director'
+/**
+ * Autor de las notas que escribe la conversación principal (sin agentId). El Director se lanza como
+ * subagente y firma con su rol, así que 'director' aquí confundía (#55).
+ */
+export const AUTOR_PRINCIPAL = 'claude'
 
 export type Nota = {
   id: string

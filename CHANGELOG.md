@@ -5,6 +5,13 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.11] - 2026-12-07
+
+### Corregido
+
+- El aviso "Relevo de la sesión anterior cargado" no se veía en la app de escritorio: se lanzaba antes de que se conectara el panel. Ahora espera a `session.attach` (#58).
+- Las notas del tablero escritas desde la conversación principal salían firmadas como `[director]`. Ahora salen como `[claude]`; el Director, que es un subagente, sigue firmando como `[director]` (#55).
+
 ## [0.1.10] - 2026-12-07
 
 ### Corregido

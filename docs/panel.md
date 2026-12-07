@@ -312,6 +312,8 @@ En desktop, VS Code y móvil no hay relevo automático ni `/clear`. El botón y 
 
 En la app de escritorio y en VS Code, Claude Code arranca por el SDK y el panel se conecta después, así que al empezar la sesión `$.session.surfaces()` todavía está vacío. Para saber si hay una persona delante, la entrega mira también `CLAUDE_CODE_ENTRYPOINT` (`cli`, `claude-desktop` o `claude-vscode`) y `CLAUDE_CODE_SESSION_ATTENDED=1`. Un `claude -p` o un script del SDK no cumplen nada de eso y dejan el relevo pendiente para la siguiente sesión.
 
+Por la misma razón, si el relevo se entrega antes de que haya superficie, el aviso "Relevo de la sesión anterior cargado" se guarda y sale cuando se conecta el panel (`session.attach`).
+
 Cada intento de entrega anota su resultado en el almacén, en `relevo-entrega:<hash>`: `{ motivo, source, superficies, entrada, at }`. El `motivo` es `entregado`, `sin-persona`, `sin-relevo`, `origen` (un `resume`, `compact` o `fork`), `caducado`, `ya-entregado` o `error`. Sirve para saber por qué no llegó un relevo.
 
 ### Si Claude no llama a la herramienta
@@ -537,7 +539,7 @@ texto: Cambio la validación del email en el formulario; el test de alta queda p
 archivos: ["src/forms/alta.ts", "tests/alta.test.ts"]
 ```
 
-- Pueden usarla el Director y los subagentes. El autor de cada nota es el rol que la escribió (`director`, `tester`...). Un agente que el panel no reconoce aparece como `subagente`.
+- Pueden usarla la conversación principal, el Director y los subagentes. El autor de cada nota es el rol que la escribió (`director`, `tester`...). Lo que escribe la conversación principal sale como `claude`. Un agente que el panel no reconoce aparece como `subagente`.
 - Las notas se guardan por proyecto, con la clave de store `tablero:<hash>`. Cada nota lleva la sesión en la que se escribió.
 - Límites: se guardan como máximo 50 notas (FIFO, la más antigua sale primero) y unos 30 KB en total. Las de más de 7 días se purgan.
 - Los caracteres `<` y `>` se cambian por `‹` y `›`, para que una nota no pueda imitar las etiquetas del bloque de contexto.

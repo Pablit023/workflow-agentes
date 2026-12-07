@@ -257,13 +257,13 @@ const escribir = ($: any, texto: string, extra: Record<string, unknown> = {}) =>
 const leer = ($: any, extra: Record<string, unknown> = {}) =>
   $.tool.call({ tool: NOMBRE_TABLERO, accion: 'leer', ...extra } as never)
 
-test('tablero: el Director escribe y lee (autor director)', async ($, on) => {
+test('tablero: la conversación principal escribe y lee (autor claude, #55)', async ($, on) => {
   motor(on)
   const w: any = await escribir($, 'Usar el store por sesión', { archivos: ['hooks/a.ts'] })
   expect(w.result).toContain('Nota guardada')
   expect(w.result).toContain('1 en total')
   const r: any = await leer($)
-  expect(r.result).toContain('[director] Usar el store por sesión')
+  expect(r.result).toContain('[claude] Usar el store por sesión')
   expect(r.result).toContain('hooks/a.ts')
   reiniciarTemporizadores()
 })
@@ -287,7 +287,7 @@ test('tablero: un subagente escribe con su rol como autor y leer respeta n', asy
   await escribir($, 'tercera nota')
   const todas: any = await leer($)
   expect(todas.result).toContain('[programador] Terminé la parte A')
-  expect(todas.result).toContain('[director] segunda nota')
+  expect(todas.result).toContain('[claude] segunda nota')
   const una: any = await leer($, { n: 1 })
   expect(una.result).toContain('tercera nota')
   expect(una.result).not.toContain('segunda nota')
@@ -312,7 +312,7 @@ test('agent.spawn de un agente del plugin recibe el bloque de contexto con las n
   expect(recibido).toContain('<contexto-workflow-agentes>')
   expect(recibido.trimEnd().endsWith('</contexto-workflow-agentes>')).toBe(true)
   expect(recibido).toContain('Proyecto: mi-proyecto')
-  expect(recibido).toContain('[director] El estado vive en tablero.ts')
+  expect(recibido).toContain('[claude] El estado vive en tablero.ts')
   expect(recibido).toContain('Nota sin relación alguna')
   // la nota relacionada va antes que la reciente sin relación
   expect(recibido.indexOf('El estado vive')).toBeLessThan(recibido.indexOf('Nota sin relación'))
@@ -407,7 +407,7 @@ test('sección Tablero: plegada oculta las notas y al abrirla las muestra', asyn
     await ui.press({ key: 'tablero-plegar' })
     expect(await boton()).toMatch(/Tablero.*▾/)
     expect(await ui.find({ type: 'Text', text: /Decisión visible en el panel/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /director/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /claude/ })).toBeTruthy()
     await ui.press({ key: 'tablero-plegar' })
     expect(await ui.find({ type: 'Text', text: /Decisión visible/ })).toBeFalsy()
   } finally {

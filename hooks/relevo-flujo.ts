@@ -66,10 +66,13 @@ let enIdle = false
 let guardando = false
 const yaAuto = new Set<string>()
 const avisados = new Set<string>()
+/** Aviso de entrega que no se pudo mostrar porque aún no había superficie (escritorio, VS Code). */
+let avisoPendiente: string | undefined
 
 /** Reinicia todas las variables del módulo (tests). */
 export function reiniciarFlujo(): void {
   nombreHerramienta = undefined
+  avisoPendiente = undefined
   ultimoEstado = 'idle'
   ultimoRelevoAt = undefined
   peticionViva = undefined
@@ -400,6 +403,21 @@ export async function evaluarRelevo($: DolarFlujo): Promise<void> {
   }
 }
 
+const AVISO_CARGADO = 'Relevo de la sesión anterior cargado'
+
+/** Aviso de entrega guardado hasta que se conecte una superficie; `undefined` si no hay ninguno. */
+export function avisoEnEspera(): string | undefined {
+  return avisoPendiente
+}
+
+/** Al conectarse una superficie (session.attach) muestra el aviso de entrega que esperaba. */
+export function alConectarSuperficie($: DolarFlujo): void {
+  const texto = avisoPendiente
+  if (texto === undefined) return
+  avisoPendiente = undefined
+  aviso($, texto)
+}
+
 /** Por qué se entregó o no el relevo al empezar una sesión (se guarda para diagnosticar). */
 export type MotivoEntrega =
   | 'entregado'
@@ -473,7 +491,9 @@ export async function entregaPendiente(
       return undefined
     }
     motivo = 'entregado'
-    aviso($, 'Relevo de la sesión anterior cargado')
+    // Sin superficie (escritorio o VS Code al arrancar) el toast se perdería: espera a session.attach.
+    if (superficies.length > 0) aviso($, AVISO_CARGADO)
+    else avisoPendiente = AVISO_CARGADO
     return marcoEntrega(pendiente.texto, pendiente.registro.at)
   } catch {
     motivo = 'error'
