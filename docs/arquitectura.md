@@ -84,7 +84,9 @@ El panel es un *mod* de Claude Code: un módulo de hooks (`hooks/register.tsx`) 
 | `session.start` | Registra los comandos `/agentes` y `/relevo` y la herramienta `guardar_relevo`. Barre los agentes inactivos (los que el motor ya no ve o terminó, y los que llevan 30 min sin señal) y rearma el reloj. No cierra todos los agentes, porque este evento también salta en recargas en caliente con agentes vivos. Lee la configuración de modelos y las preferencias de avisos, y refresca GitHub. |
 | `session.end` | Cancela los timers (también el refresco diferido de GitHub), olvida el binario de `gh` y los avisos ya dados, pasa el evento (`next(e)`) y, después, cierra como detenidos sin informe a los que seguían trabajando, si queda margen (`next.budget`). Con `reason: 'unload'` (plugin desactivado, agentes vivos) no barre. |
 | `tool.call` (con `tool: 'mcp__workflow-agentes__guardar_relevo'`) | Llamadas a la herramienta del relevo. El resto pasa sin tocar. |
-| `classic.SessionStart` | Entrega el relevo guardado al empezar sesión (`clear` o `startup`). Con `startup`, `resume`, `clear` o `fork` cierra como sin informe a todos los que seguían trabajando. Solo `compact` no barre. |
+| `classic.SessionStart` | Entrega el relevo guardado al empezar sesión (`clear` o `startup`). Con `startup`, `resume`, `clear` o `fork` cierra como sin informe a todos los que seguían trabajando y, con `abrirPanelAlEmpezar`, abre el panel. Solo `compact` no barre. |
+| `session.attach` | Una superficie se conecta (escritorio, móvil): saca el aviso del relevo que esperaba y anota la conexión en `relevo-aviso:<hash>`. |
+| `prompt.submit` | Si `session.attach` no llegó, el primer mensaje del usuario saca el aviso del relevo en espera. |
 | `ui.render` sobre el `Pane` | Dibuja el panel. |
 | `command.run` | Los comandos `/agentes` y `/relevo`. `/agentes` además lee la configuración de modelos y las preferencias de avisos, y refresca GitHub. |
 

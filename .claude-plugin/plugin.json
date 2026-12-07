@@ -1,6 +1,6 @@
 {
   "name": "workflow-agentes",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Equipo de agentes coordinados por un Director, con panel en vivo de actividad, tokens y coste estimado.",
   "author": {
     "name": "Pablito",
@@ -70,6 +70,12 @@
       "default": 95,
       "min": 1,
       "max": 100
+    },
+    "abrirPanelAlEmpezar": {
+      "type": "boolean",
+      "title": "Abrir el panel al empezar",
+      "description": "Si está activo, el panel del equipo de agentes se abre solo al empezar cada sesión, sin escribir /agentes.",
+      "default": true
     }
   }
 }

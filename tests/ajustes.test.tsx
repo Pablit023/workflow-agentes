@@ -19,6 +19,7 @@ test('valores por defecto: sin options, con {} y las constantes esperadas', () =
     relevoAutomatico: true,
     umbralAvisoPct: 80,
     umbralRelevoPct: 95,
+    abrirPanelAlEmpezar: true,
   }
   expect(AJUSTES_POR_DEFECTO).toEqual(esperado)
   expect(leerAjustes()).toEqual(esperado)
@@ -34,6 +35,7 @@ test('valores válidos se respetan', () => {
     relevoAutomatico: false,
     umbralAvisoPct: 50,
     umbralRelevoPct: 70,
+    abrirPanelAlEmpezar: false,
   }
   expect(leerAjustes(o)).toEqual(o)
 })
@@ -62,6 +64,7 @@ test('tipo incorrecto, NaN, Infinity: vuelve al valor por defecto', () => {
     relevoAutomatico: 'no',
     umbralAvisoPct: [1],
     umbralRelevoPct: -Infinity,
+    abrirPanelAlEmpezar: 1,
   } as never)
   expect(malo).toEqual(AJUSTES_POR_DEFECTO)
   expect(leerAjustes({ relevoAutomatico: 0 } as never).relevoAutomatico).toBe(true)
@@ -192,6 +195,7 @@ test('cadenas numéricas y booleanas se aceptan', () => {
   expect(leerAjustes({ costeAvisoUsd: '2' } as never).costeAvisoUsd).toBe(2)
   expect(leerAjustes({ relevoAutomatico: 'false' } as never).relevoAutomatico).toBe(false)
   expect(leerAjustes({ relevoAutomatico: 'true' } as never).relevoAutomatico).toBe(true)
+  expect(leerAjustes({ abrirPanelAlEmpezar: 'false' } as never).abrirPanelAlEmpezar).toBe(false)
 })
 
 // ---------- relevo ----------

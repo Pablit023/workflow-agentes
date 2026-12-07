@@ -15,6 +15,8 @@ export type Ajustes = {
   umbralAvisoPct: number
   /** Porcentaje de contexto que dispara el relevo. */
   umbralRelevoPct: number
+  /** Si true, el panel del equipo se abre solo al empezar cada sesión. */
+  abrirPanelAlEmpezar: boolean
 }
 
 export const AJUSTES_POR_DEFECTO: Readonly<Ajustes> = {
@@ -25,6 +27,7 @@ export const AJUSTES_POR_DEFECTO: Readonly<Ajustes> = {
   relevoAutomatico: true,
   umbralAvisoPct: 80,
   umbralRelevoPct: 95,
+  abrirPanelAlEmpezar: true,
 }
 
 const RANGOS = {
@@ -35,6 +38,12 @@ const RANGOS = {
   umbralAvisoPct: [1, 100],
   umbralRelevoPct: [1, 100],
 } as const
+
+function booleano(v: unknown, porDefecto: boolean): boolean {
+  if (typeof v === 'boolean') return v
+  if (v === 'true' || v === 'false') return v === 'true'
+  return porDefecto
+}
 
 function numero(v: unknown, clave: keyof typeof RANGOS): number {
   const [min, max] = RANGOS[clave]
@@ -54,14 +63,10 @@ export function leerAjustes(options?: Readonly<Record<string, unknown>>): Ajuste
     costeAlertaUsd: numero(o.costeAlertaUsd, 'costeAlertaUsd'),
     limiteContexto: numero(o.limiteContexto, 'limiteContexto'),
     inactividadFantasmasMin: numero(o.inactividadFantasmasMin, 'inactividadFantasmasMin'),
-    relevoAutomatico:
-      typeof o.relevoAutomatico === 'boolean'
-        ? o.relevoAutomatico
-        : o.relevoAutomatico === 'true' || o.relevoAutomatico === 'false'
-          ? o.relevoAutomatico === 'true'
-          : AJUSTES_POR_DEFECTO.relevoAutomatico,
+    relevoAutomatico: booleano(o.relevoAutomatico, AJUSTES_POR_DEFECTO.relevoAutomatico),
     umbralAvisoPct: numero(o.umbralAvisoPct, 'umbralAvisoPct'),
     umbralRelevoPct: numero(o.umbralRelevoPct, 'umbralRelevoPct'),
+    abrirPanelAlEmpezar: booleano(o.abrirPanelAlEmpezar, AJUSTES_POR_DEFECTO.abrirPanelAlEmpezar),
   }
   if (!(a.costeAlertaUsd > a.costeAvisoUsd)) {
     a.costeAvisoUsd = AJUSTES_POR_DEFECTO.costeAvisoUsd

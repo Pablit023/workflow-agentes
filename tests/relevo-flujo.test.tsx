@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import {
   alCambiarEstado,
   alConectarSuperficie,
+  alEnviarPrompt,
   atenderHerramienta,
   avisoEnEspera,
   entregaPendiente,
@@ -14,6 +15,7 @@ import {
   relevo,
   reiniciarFlujo,
 } from '../hooks/relevo-flujo'
+import type { RegistroAviso } from '../hooks/relevo-flujo'
 import { HERRAMIENTA_TOOL_CALL } from '../hooks/register'
 import { claveUltimoRelevo } from '../hooks/relevo-motor'
 import { NOMBRE_HERRAMIENTA, hashCorto, normalizarCwd } from '../hooks/relevo'
@@ -404,6 +406,12 @@ test('entregaPendiente: con 8 días está caducado', async () => {
 
 const CLAVE_DIAGNOSTICO = 'relevo-entrega:' + hashCorto(normalizarCwd(CWD))
 
+const CLAVE_AVISO = 'relevo-aviso:' + hashCorto(normalizarCwd(CWD))
+
+function registroAviso(m: ReturnType<typeof flujo>) {
+  return m.guardado.get(CLAVE_AVISO) as RegistroAviso | undefined
+}
+
 function diagnostico(m: ReturnType<typeof flujo>) {
   return m.guardado.get(CLAVE_DIAGNOSTICO) as { motivo: string; source: string; entrada?: string } | undefined
 }
@@ -437,11 +445,56 @@ test('entregaPendiente: sin superficie el aviso espera a que se conecte una y sa
   await entregaPendiente(m.$, 'startup')
   expect(m.toasts).toEqual([])
   expect(avisoEnEspera()).toBe('Relevo de la sesión anterior cargado')
-  alConectarSuperficie(m.$)
+  await alConectarSuperficie(m.$, 'desktop')
   expect(m.toasts).toEqual(['Relevo de la sesión anterior cargado'])
-  alConectarSuperficie(m.$)
+  await alConectarSuperficie(m.$, 'desktop')
+  await alEnviarPrompt(m.$)
   expect(m.toasts).toHaveLength(1)
   expect(avisoEnEspera()).toBeUndefined()
+  const r = registroAviso(m)
+  expect(r?.mostrado?.via).toBe('attach')
+  expect(r?.conexiones.map(c => c.surface)).toEqual(['desktop', 'desktop'])
+})
+
+test('aviso del relevo: si session.attach no llega, sale con el primer mensaje del usuario (#60)', async () => {
+  const m = flujo({ superficies: [], env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } })
+  await relevoGuardadoHace(m, HORA)
+  m.toasts.length = 0
+  await entregaPendiente(m.$, 'startup')
+  expect(registroAviso(m)?.texto).toBe('Relevo de la sesión anterior cargado')
+  await alEnviarPrompt(m.$)
+  await alEnviarPrompt(m.$)
+  expect(m.toasts).toEqual(['Relevo de la sesión anterior cargado'])
+  expect(registroAviso(m)?.mostrado?.via).toBe('prompt')
+  expect(registroAviso(m)?.texto).toBeUndefined()
+})
+
+test('aviso del relevo: sobrevive a una recarga del plugin gracias al store (#60)', async () => {
+  const m = flujo({ superficies: [], env: { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } })
+  await relevoGuardadoHace(m, HORA)
+  m.toasts.length = 0
+  await entregaPendiente(m.$, 'startup')
+  const guardado = registroAviso(m)
+  reiniciarFlujo() // la recarga vacía las variables del módulo; el store se conserva
+  m.guardado.set(CLAVE_AVISO, guardado)
+  expect(avisoEnEspera()).toBeUndefined()
+  await alConectarSuperficie(m.$, 'desktop')
+  expect(m.toasts).toEqual(['Relevo de la sesión anterior cargado'])
+  expect(registroAviso(m)?.mostrado?.via).toBe('attach')
+})
+
+test('aviso del relevo: el de otra sesión que no llegó a salir no se muestra (#60)', async () => {
+  const m = flujo({ superficies: [] })
+  m.guardado.set(CLAVE_AVISO, {
+    sesion: 'otra',
+    texto: 'Relevo de la sesión anterior cargado',
+    at: AHORA - HORA,
+    conexiones: [],
+  })
+  await alEnviarPrompt(m.$)
+  await alConectarSuperficie(m.$, 'desktop')
+  expect(m.toasts).toEqual([])
+  expect(registroAviso(m)?.conexiones).toHaveLength(1)
 })
 
 test('entregaPendiente: con terminal el aviso sale al momento y no queda nada en espera', async () => {
@@ -451,6 +504,9 @@ test('entregaPendiente: con terminal el aviso sale al momento y no queda nada en
   await entregaPendiente(m.$, 'clear')
   expect(m.toasts).toEqual(['Relevo de la sesión anterior cargado'])
   expect(avisoEnEspera()).toBeUndefined()
+  expect(registroAviso(m)?.mostrado).toMatchObject({ via: 'inmediato', superficies: ['terminal'] })
+  await alEnviarPrompt(m.$)
+  expect(m.toasts).toHaveLength(1)
 })
 
 test('register real: session.attach muestra el aviso del relevo entregado sin superficie', async ($, on) => {
@@ -518,6 +574,44 @@ test('register real: session.start registra /relevo y classic.SessionStart añad
   const vacio = await $.classic.SessionStart({ source: 'clear' })
   expect(vacio.additionalContext ?? []).toHaveLength(0)
 })
+
+function panelAbierto(on: any): string[] {
+  const abiertos: string[] = []
+  mock.clock(on, { now: AHORA })
+  mock.store(on)
+  mock.env(on, { HOME: '/h' })
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }) as never)
+  on('tool.register', () => ({ value: { tool: HERRAMIENTA } }) as never)
+  on('session.surfaces', () => ({ value: [] }) as never)
+  on('session.cwd', () => ({ value: CWD }) as never)
+  on('session.start', (_: any, e: any) => e as never)
+  on('classic.SessionStart', () => ({}) as never)
+  on('ui.open', (_: any, e: any) => {
+    abiertos.push((e as { id: string }).id)
+    return { value: { isPlaced: false, reason: 'no-surface' } } as never
+  })
+  return abiertos
+}
+
+test('register real: el panel se abre solo al empezar la sesión, no en una recarga (#61)', async ($, on) => {
+  const abiertos = panelAbierto(on)
+  await $.session.start({ cwd: CWD } as never) // también salta en cada recarga del plugin
+  expect(abiertos).toEqual([])
+  await $.classic.SessionStart({ source: 'startup' })
+  expect(abiertos).toEqual(['workflow-agentes'])
+  await $.classic.SessionStart({ source: 'compact' })
+  expect(abiertos).toHaveLength(1)
+})
+
+test(
+  'register real: con abrirPanelAlEmpezar desactivado el panel no se abre solo (#61)',
+  { options: { abrirPanelAlEmpezar: false } },
+  async ($, on) => {
+    const abiertos = panelAbierto(on)
+    await $.classic.SessionStart({ source: 'startup' })
+    expect(abiertos).toEqual([])
+  },
+)
 
 test('register real: classic.SessionStart con relevo pendiente añade el marco y no lo repite', async ($, on) => {
   const clave = 'relevo:' + hashCorto(normalizarCwd(CWD))

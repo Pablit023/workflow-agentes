@@ -1,6 +1,8 @@
 # Panel de agentes
 
-El panel aparece junto al chat de Claude Code la primera vez que trabaja un agente del workflow. También se abre con `/agentes`.
+El panel se abre solo al empezar cada sesión (arranque, `/clear`, `resume` o `fork`) y la primera vez que trabaja un agente del workflow. También se abre con `/agentes`. Las recargas del plugin no lo reabren, así que si lo cierras sigue cerrado hasta la siguiente sesión. Para que no se abra al empezar, desactiva `abrirPanelAlEmpezar` en `/config`.
+
+En la app de escritorio el panel aún no está conectado al empezar la sesión: queda abierto sin dibujar y aparece en cuanto se conecta. En un terminal estrecho (menos de 144 columnas, o 110 si ya lo abriste antes) espera a que lo abras con `/agentes` o a que el terminal se ensanche.
 
 Tiene ocho secciones, de arriba abajo: **Uso**, **Ahora**, **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub**, **Tablero**, **Modelos** y **Avisos**. **GitHub**, **Tablero** y **Modelos** son bloques plegables.
 
@@ -312,7 +314,9 @@ En desktop, VS Code y móvil no hay relevo automático ni `/clear`. El botón y 
 
 En la app de escritorio y en VS Code, Claude Code arranca por el SDK y el panel se conecta después, así que al empezar la sesión `$.session.surfaces()` todavía está vacío. Para saber si hay una persona delante, la entrega mira también `CLAUDE_CODE_ENTRYPOINT` (`cli`, `claude-desktop` o `claude-vscode`) y `CLAUDE_CODE_SESSION_ATTENDED=1`. Un `claude -p` o un script del SDK no cumplen nada de eso y dejan el relevo pendiente para la siguiente sesión.
 
-Por la misma razón, si el relevo se entrega antes de que haya superficie, el aviso "Relevo de la sesión anterior cargado" se guarda y sale cuando se conecta el panel (`session.attach`).
+Por la misma razón, si el relevo se entrega antes de que haya superficie, el aviso "Relevo de la sesión anterior cargado" queda en espera y sale una sola vez, con lo primero que llegue: la conexión del panel (`session.attach`) o el primer mensaje del usuario. El aviso en espera se guarda también en el almacén, así que una recarga del plugin no lo pierde. Solo sale en la sesión en la que se entregó el relevo.
+
+El almacén guarda en `relevo-aviso:<hash>` el diagnóstico del aviso: `{ sesion, texto?, at, conexiones, mostrado? }`. `texto` está mientras el aviso espera. `conexiones` son las últimas cinco superficies que se conectaron, con su hora. `mostrado` dice por dónde salió (`inmediato`, `attach` o `prompt`), cuándo y con qué superficies.
 
 Cada intento de entrega anota su resultado en el almacén, en `relevo-entrega:<hash>`: `{ motivo, source, superficies, entrada, at }`. El `motivo` es `entregado`, `sin-persona`, `sin-relevo`, `origen` (un `resume`, `compact` o `fork`), `caducado`, `ya-entregado` o `error`. Sirve para saber por qué no llegó un relevo.
 
@@ -586,6 +590,7 @@ Los ajustes del plugin se editan desde `/config`, sin tocar archivos. Están dec
 | `relevoAutomatico` | Relevo automático | true | sí o no | Si está activo, al llegar al umbral de relevo se guarda el resumen y se empieza una sesión limpia (solo en terminal). El relevo manual funciona siempre. |
 | `umbralAvisoPct` | Aviso de contexto (%) | 80 | 1 a 100 | Porcentaje de contexto usado a partir del cual se avisa de que pronto conviene un relevo. |
 | `umbralRelevoPct` | Umbral de relevo (%) | 95 | 1 a 100 | Porcentaje de contexto usado a partir del cual se lanza el relevo automático. Debe ser mayor que el aviso. |
+| `abrirPanelAlEmpezar` | Abrir el panel al empezar | true | sí o no | Si está activo, el panel del equipo de agentes se abre solo al empezar cada sesión, sin escribir /agentes. |
 
 Reglas:
 

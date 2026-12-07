@@ -5,6 +5,16 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.12] - 2026-12-07
+
+### Añadido
+
+- El panel del equipo se abre solo al empezar cada sesión (arranque, `/clear`, `resume` o `fork`), sin escribir `/agentes`. No se reabre en las recargas del plugin. Se desactiva con el ajuste `abrirPanelAlEmpezar` (#61).
+
+### Corregido
+
+- El aviso "Relevo de la sesión anterior cargado" seguía sin verse en la app de escritorio. Ahora el aviso en espera se guarda también en el almacén, para que no se pierda en una recarga, y sale con `session.attach` o con el primer mensaje del usuario, lo que llegue antes. `relevo-aviso:<hash>` anota las conexiones de superficie y por dónde salió el aviso (#60).
+
 ## [0.1.11] - 2026-12-07
 
 ### Corregido
