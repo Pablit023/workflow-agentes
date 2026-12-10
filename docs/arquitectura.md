@@ -182,7 +182,7 @@ La sección "Ahora" dibuja un árbol: el Director en la raíz y, debajo, los sub
 - `hooks/tablero.ts` es lógica pura: valida las notas (texto ≤ 500 caracteres, hasta 10 archivos), mantiene la lista FIFO de 50 notas, recorta a unos 30 KB, elige las notas relevantes (por ruta, luego por sesión, luego recientes), arma el bloque `<contexto-workflow-agentes>` (máximo 1200 caracteres) y detecta colisiones entre agentes activos.
 - `hooks/tablero-motor.ts` hace la E/S: la clave `tablero:<hash>` del store, la herramienta `mcp__workflow-agentes__tablero` y la lectura para el contexto.
 - En `agent.spawn`, un agente del plugin que no se reanuda recibe el bloque de contexto al final del prompt. El panel sigue midiendo el encargo original.
-- Las ediciones (`Edit` y `Write`) de los subagentes activos alimentan el mapa de colisiones. Las del Director cuentan solo si son posteriores al inicio del subagente.
+- Las ediciones (`Edit`, `Write` y `NotebookEdit`) de los subagentes activos alimentan el mapa de colisiones. Las de la conversación principal se guardan como `claude` (`AUTOR_PRINCIPAL`) y cuentan solo si son posteriores al inicio del subagente.
 
 ### Modelos y alertas
 
