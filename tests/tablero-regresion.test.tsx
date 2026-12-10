@@ -283,6 +283,15 @@ const informar = ($: any, agentId: string, tipo: string) =>
   } as never)
 const avisos = (t: string[]) => t.filter(x => x.includes('están editando'))
 
+async function marcas($: any): Promise<number> {
+  const ui = await $.ui.mount({ ...PANEL, surface: 'terminal' } as never)
+  try {
+    return (await ui.findAll({ type: 'Text', text: /^ ⚠ mismo archivo$/ })).length
+  } finally {
+    await ui.unmount()
+  }
+}
+
 async function hayMarca($: any): Promise<boolean> {
   const ui = await $.ui.mount({ ...PANEL, surface: 'terminal' } as never)
   try {
@@ -292,9 +301,9 @@ async function hayMarca($: any): Promise<boolean> {
   }
 }
 
-test('colisión: una edición del Director anterior al inicio del subagente no cuenta', async ($, on) => {
+test('colisión: una edición de la conversación principal anterior al inicio del subagente no cuenta', async ($, on) => {
   const m = motorColisiones(on)
-  await editar($, '/p/src/a.ts') // Director, antes de que exista el subagente
+  await editar($, '/p/src/a.ts') // conversación principal, antes de que exista el subagente
   await m.reloj.advance(1000)
   await lanzar($, PROG, 'a1')
   await editar($, '/p/src/a.ts', 'a1')
@@ -303,20 +312,22 @@ test('colisión: una edición del Director anterior al inicio del subagente no c
   reiniciarTemporizadores()
 })
 
-test('colisión: una edición del Director posterior al inicio del subagente sí cuenta', async ($, on) => {
+test('colisión: una edición de la conversación principal posterior al inicio del subagente sí cuenta (#64)', async ($, on) => {
   const m = motorColisiones(on)
   await lanzar($, PROG, 'a1')
   await m.reloj.advance(1000)
-  await editar($, '/p/src/a.ts') // Director, ya con el subagente en marcha
+  await editar($, '/p/src/a.ts') // conversación principal, ya con el subagente en marcha
   await editar($, '/p/src/a.ts', 'a1')
   const a = avisos(m.toasts)
   expect(a).toHaveLength(1)
-  expect(a[0]).toContain('Director')
+  expect(a[0]).toContain('Claude')
+  expect(a[0]).not.toContain('Director')
   expect(await hayMarca($)).toBe(true)
+  expect(await marcas($)).toBe(1) // solo la fila del Programador: la del Director no es la conversación principal
   reiniciarTemporizadores()
 })
 
-test('colisión: la marca desaparece al informar el agente (también la del Director)', async ($, on) => {
+test('colisión: la marca desaparece al informar el agente (también la de la conversación principal)', async ($, on) => {
   const m = motorColisiones(on)
   await lanzar($, PROG, 'a1')
   await m.reloj.advance(1000)
@@ -339,6 +350,36 @@ test('colisión entre dos subagentes: al terminar uno se poda; al terminar el ot
   await informar($, 'a1', PROG)
   await informar($, 'a2', TESTER)
   expect(await hayMarca($)).toBe(false)
+  reiniciarTemporizadores()
+})
+
+const DIRECTOR = 'workflow-agentes:director'
+
+test('colisión: el subagente Director y un Programador se avisan por su nombre y marcan las dos filas (#64)', async ($, on) => {
+  const m = motorColisiones(on)
+  await lanzar($, DIRECTOR, 'd1')
+  await lanzar($, PROG, 'a1')
+  await editar($, '/p/src/e.ts', 'd1')
+  await editar($, '/p/src/e.ts', 'a1')
+  const a = avisos(m.toasts)
+  expect(a).toHaveLength(1)
+  expect(a[0]).toContain('Director')
+  expect(a[0]).toContain('Programador')
+  expect(a[0]).not.toContain('Claude')
+  expect(await marcas($)).toBe(2)
+  reiniciarTemporizadores()
+})
+
+test('colisión: NotebookEdit también cuenta como edición (#63)', async ($, on) => {
+  const m = motorColisiones(on)
+  await lanzar($, PROG, 'a1')
+  await lanzar($, TESTER, 'a2')
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/p/nb/analisis.ipynb', agentId: 'a1' } as never)
+  await editar($, '/p/nb/analisis.ipynb', 'a2')
+  const a = avisos(m.toasts)
+  expect(a).toHaveLength(1)
+  expect(a[0]).toContain('analisis.ipynb')
+  expect(await hayMarca($)).toBe(true)
   reiniciarTemporizadores()
 })
 

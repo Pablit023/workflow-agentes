@@ -5,6 +5,13 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.13] - 2026-12-10
+
+### Corregido
+
+- El aviso de mismo archivo no vigilaba `NotebookEdit`. Ahora una edición de notebook (`notebook_path`) cuenta igual que `Edit` y `Write` (#63).
+- El aviso de mismo archivo llamaba «Director» a la conversación principal y ponía la marca en la fila del Director. Ahora sus ediciones se guardan como `claude` y el aviso dice «Claude». La fila del Director solo se marca cuando el propio subagente Director está en la colisión (#64).
+
 ## [0.1.12] - 2026-12-07
 
 ### Añadido

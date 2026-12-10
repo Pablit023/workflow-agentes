@@ -554,7 +554,7 @@ La cabecera dice `Tablero (N) ▸` (`▾` cuando está abierto). Desplegado, mue
 
 ### Aviso de colisión
 
-Si dos agentes activos editan el mismo archivo con `Edit` o `Write`, el plugin avisa:
+Si dos agentes activos editan el mismo archivo con `Edit`, `Write` o `NotebookEdit`, el plugin avisa:
 
 - con un toast del tipo `X y Y están editando …`, una sola vez por pareja de agentes y archivo;
 - con la marca `⚠ mismo archivo` en los dos nodos del árbol, mientras sigan trabajando.
@@ -562,8 +562,9 @@ Si dos agentes activos editan el mismo archivo con `Edit` o `Write`, el plugin a
 Reglas:
 
 - Las rutas se comparan sin distinguir mayúsculas y con las barras normalizadas.
-- Las ediciones del Director solo cuentan si son posteriores al inicio del subagente. Lo que el Director tocó antes de lanzarlo no es colisión.
-- No se vigilan `NotebookEdit` ni `MultiEdit`.
+- Las ediciones de la conversación principal (sin `agentId`) se guardan como `claude` y en el aviso salen como «Claude». Solo cuentan si son posteriores al inicio del subagente: lo que Claude tocó antes de lanzarlo no es colisión. En el árbol se marca solo la fila del subagente, porque la conversación principal no tiene fila.
+- El Director es un subagente más: sus ediciones llevan su propio id y, si choca con otro agente, se marca su fila.
+- No se vigila `MultiEdit`.
 
 ## Contexto automático
 

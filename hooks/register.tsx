@@ -70,7 +70,7 @@ import type { DolarGithub } from './github-motor'
 import type { DolarTablero } from './tablero-motor'
 import { asegurarTablero, atenderTablero, leerNotas, limpiarTablero, sesionActual } from './tablero-motor'
 import {
-  AUTOR_DIRECTOR,
+  AUTOR_PRINCIPAL,
   bloqueContexto,
   detectarColision,
   horaNota,
@@ -959,8 +959,8 @@ const colisionesAvisadas = new Set<string>()
 const MAX_AVISADAS = 200
 /** Hora de la última edición por archivo (normalizado) y agente. */
 const horasEdicion = new Map<string, number>()
-/** Una edición del Director sin inicio de subagente con el que compararla solo cuenta si es así de reciente. */
-const VENTANA_DIRECTOR_MS = 10 * 60 * 1000
+/** Una edición de la conversación principal sin inicio de subagente con el que compararla solo cuenta si es así de reciente. */
+const VENTANA_PRINCIPAL_MS = 10 * 60 * 1000
 
 /** Vacía los mapas de ediciones y el átomo de colisiones (inicio y fin de sesión). */
 async function reiniciarColisiones($: Dolar): Promise<void> {
@@ -974,25 +974,25 @@ async function reiniciarColisiones($: Dolar): Promise<void> {
   }
 }
 
-/** Deja en `colisiones` solo los agentes que siguen trabajando; el Director solo mientras quede otro. */
+/** Deja en `colisiones` solo los agentes que siguen trabajando; la conversación principal solo mientras quede otro. */
 async function podarColisiones($: Dolar): Promise<void> {
   try {
     const vivos = new Set((await read($, ejecuciones)).filter(una => una.estado === 'trabajando').map(una => una.id))
     await update($, colisiones, previas => {
-      const agentes = previas.filter(id => id !== AUTOR_DIRECTOR && vivos.has(id))
-      return agentes.length > 0 && previas.includes(AUTOR_DIRECTOR) ? [AUTOR_DIRECTOR, ...agentes] : agentes
+      const agentes = previas.filter(id => id !== AUTOR_PRINCIPAL && vivos.has(id))
+      return agentes.length > 0 && previas.includes(AUTOR_PRINCIPAL) ? [AUTOR_PRINCIPAL, ...agentes] : agentes
     })
   } catch {
     // la marca caduca en el siguiente evento
   }
 }
 
-/** Registra una edición de Edit/Write y avisa si otro agente activo ya había editado el archivo. */
+/** Registra una edición de Edit, Write o NotebookEdit y avisa si otro agente activo ya había editado el archivo. */
 async function registrarEdicion($: Dolar, agentId: string | undefined, archivo: unknown): Promise<void> {
   if (typeof archivo !== 'string' || archivo === '') return
-  const yo = agentId ?? AUTOR_DIRECTOR
+  const yo = agentId ?? AUTOR_PRINCIPAL
   const lista = await read($, ejecuciones)
-  const activos = new Set<string>([AUTOR_DIRECTOR, ...lista.filter(una => una.estado === 'trabajando').map(una => una.id)])
+  const activos = new Set<string>([AUTOR_PRINCIPAL, ...lista.filter(una => una.estado === 'trabajando').map(una => una.id)])
   const ahora = await $.clock.now()
   const rutaNorm = normalizarRuta(archivo)
   const previosDetectados = detectarColision(edicionesPorArchivo, yo, archivo, activos)
@@ -1005,15 +1005,16 @@ async function registrarEdicion($: Dolar, agentId: string | undefined, archivo: 
   }
   const inicioYo = lista.find(una => una.id === yo)?.inicio
   const otros = previosDetectados.filter(otro => {
-    if (otro !== AUTOR_DIRECTOR) return true
+    if (otro !== AUTOR_PRINCIPAL) return true
     const cuando = horasEdicion.get(`${rutaNorm}|${otro}`)
     if (cuando === undefined) return false
-    return inicioYo !== undefined ? cuando >= inicioYo : ahora - cuando <= VENTANA_DIRECTOR_MS
+    return inicioYo !== undefined ? cuando >= inicioYo : ahora - cuando <= VENTANA_PRINCIPAL_MS
   })
   if (otros.length === 0) return
   const nombre = (id: string) => {
     const tipo = lista.find(una => una.id === id)?.tipo
-    return id === AUTOR_DIRECTOR || !tipo ? 'Director' : nombreAgente(tipo)
+    if (id === AUTOR_PRINCIPAL) return 'Claude'
+    return tipo ? nombreAgente(tipo) : 'Un agente'
   }
   const nuevos: string[] = []
   for (const otro of otros) {
@@ -1192,6 +1193,15 @@ export const register: Register = (on, options) => {
       await registrarEdicion($, e.agentId, e.file_path)
     } catch {
       // el aviso nunca bloquea la escritura
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'NotebookEdit' }, async ($, e, next) => {
+    try {
+      await registrarEdicion($, e.agentId, e.notebook_path)
+    } catch {
+      // el aviso nunca bloquea la edición del notebook
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1675,8 +1685,7 @@ export const register: Register = (on, options) => {
                     </Text>
                   ))}
                 {director &&
-                  enColision.includes(AUTOR_DIRECTOR) &&
-                  lista.some(una => una.estado === 'trabajando' && enColision.includes(una.id)) && (
+                  enColision.includes(director.id) && (
                   <Text key="raiz-colision" color="warning">
                     {' ⚠ mismo archivo'}
                   </Text>
