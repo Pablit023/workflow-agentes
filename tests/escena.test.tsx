@@ -1,6 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 import {
   COLOR_ESCENA,
+  MAX_COLUMNAS,
+  MIN_COLUMNAS,
+  anchoEscena,
+  normalizarColumnas,
+  notasVisibles,
   DURACION_AVION_MS,
   DURACION_POSTIT_MS,
   DURACION_SOBRE_MS,
@@ -12,7 +17,7 @@ import {
   personajeEscena,
 } from '../hooks/escena'
 import type { DatosEscena, PoseEscena, TarjetaEscena } from '../hooks/escena'
-import { datosEscena } from '../hooks/register'
+import { datosEscena, medidaEscena } from '../hooks/register'
 import { ROLES } from '../hooks/modelos'
 import { SOBRE_MS, DESPEDIDA_MS } from '../hooks/fases'
 import type { EjecucionAgente } from '../types'
@@ -279,6 +284,88 @@ test('altEscena: resume quién hace qué y el tablero', () => {
   )
 })
 
+// ---------- ancho adaptable ----------
+
+const viewBox = (svg: string): number[] => svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)" width="(\d+)" height="(\d+)"/)!.slice(1).map(Number)
+
+test('columnas: entre 2 y 6, 3 por defecto', () => {
+  expect(normalizarColumnas(undefined)).toBe(3)
+  expect(normalizarColumnas(Number.NaN)).toBe(3)
+  expect(normalizarColumnas(1)).toBe(MIN_COLUMNAS)
+  expect(normalizarColumnas(4.7)).toBe(4)
+  expect(normalizarColumnas(40)).toBe(MAX_COLUMNAS)
+  expect(anchoEscena(3)).toBe(422)
+  expect(anchoEscena(2)).toBe(284)
+  expect(anchoEscena(6)).toBe(836)
+  expect([2, 3, 4, 5, 6].map(notasVisibles)).toEqual([2, 3, 4, 5, 5])
+})
+
+test('escenaSvg: el viewBox sigue a las columnas y el ancho pedido mantiene la proporción', () => {
+  const tarjetas = [claude(), ...['a', 'b', 'c', 'd', 'e'].map(id => tarjeta(id, 'tester', 'trabajando'))]
+  const [w2, h2] = viewBox(escenaSvg(datos({ tarjetas, columnas: 2 })))
+  const [w6, h6] = viewBox(escenaSvg(datos({ tarjetas, columnas: 6 })))
+  expect(w2).toBe(284)
+  expect(w6).toBe(836)
+  // 6 tarjetas: tres filas con 2 columnas, una con 6
+  expect(h2!).toBeGreaterThan(h6! + 300)
+  const [w, h, anchoPx, altoPx] = viewBox(escenaSvg(datos({ tarjetas, columnas: 4, anchoPx: 3000 })))
+  expect(anchoPx).toBe(3000)
+  expect(Math.abs(altoPx! - (h! * 3000) / w!)).toBeLessThanOrEqual(1)
+  // sin ancho pedido, 1,3 veces el viewBox
+  const [w3, , a3] = viewBox(escenaSvg(datos()))
+  expect(a3).toBe(Math.round(w3! * 1.3))
+})
+
+test('escenaSvg: sin fondo propio, el panel se ve detrás', () => {
+  const svg = escenaSvg(datos())
+  expect(svg).not.toContain('ea-puntos')
+  expect(svg).not.toMatch(/<rect x="0" y="0"/)
+})
+
+test('escenaSvg: el tablero enseña tantas notas como columnas (2 a 5)', () => {
+  const notas = ['n1', 'n2', 'n3', 'n4', 'n5'].map(texto => ({ autor: 'tester', texto, edadMs: 60_000 }))
+  const ve = (columnas: number) =>
+    notas.filter(n => escenaSvg(datos({ notas, columnas })).includes(`>${n.texto}<`)).map(n => n.texto)
+  expect(ve(2)).toEqual(['n4', 'n5'])
+  expect(ve(3)).toEqual(['n3', 'n4', 'n5'])
+  expect(ve(6)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5'])
+})
+
+test('colisión: dos rayos que caerían en el mismo hueco se separan', () => {
+  // 5 columnas: Programador (2) y Tester (3) vecinos; Explorador (5) en la fila siguiente
+  const svg = escenaSvg(
+    datos({
+      columnas: 5,
+      tarjetas: [
+        claude(),
+        tarjeta('d', 'director', 'trabajando'),
+        tarjeta('p', 'programador', 'trabajando', { colision: true }),
+        tarjeta('t', 'tester', 'trabajando', { colision: true }),
+        tarjeta('r', 'revisor', 'trabajando'),
+        tarjeta('e', 'explorador', 'trabajando', { colision: true }),
+      ],
+    }),
+  )
+  const brillos = [...svg.matchAll(/<g class="ea-rayo"><circle cx="([\d.]+)" cy="([\d.]+)"/g)].map(m => ({ x: Number(m[1]), y: Number(m[2]) }))
+  expect(brillos).toHaveLength(2)
+  const [a, b] = brillos
+  expect(Math.hypot(a!.x - b!.x, a!.y - b!.y)).toBeGreaterThan(44)
+})
+
+test('medidaEscena: más columnas cuanto más ancho el panel, y un ancho que sobra', () => {
+  expect(medidaEscena(40).columnas).toBe(2)
+  expect(medidaEscena(60).columnas).toBe(2)
+  expect(medidaEscena(70).columnas).toBe(3)
+  expect(medidaEscena(90).columnas).toBe(4)
+  expect(medidaEscena(110).columnas).toBe(5)
+  expect(medidaEscena(300).columnas).toBe(6)
+  expect(medidaEscena(undefined).columnas).toBe(2)
+  expect(medidaEscena(0).columnas).toBe(2)
+  // el SVG pide más de lo que mide el panel: la superficie lo encoge hasta su hueco
+  expect(medidaEscena(100).anchoPx).toBeGreaterThan(100 * 9)
+  expect(medidaEscena(10).anchoPx).toBe(600)
+})
+
 // ---------- datosEscena ----------
 
 function ej(id: string, tipo: string, extra: Partial<EjecucionAgente> = {}): EjecucionAgente {
@@ -350,20 +437,24 @@ test('datosEscena: fases, pregunta, padre que ya no está y colisión solo mient
   expect(d.enEspera).toContain('documentador')
 })
 
-test('datosEscena: las tres últimas notas, con quién las escribió si está en escena', () => {
+test('datosEscena: las cinco últimas notas, con quién las escribió si está en escena', () => {
   const nota = (id: string, autor: string, ts: number, agentId?: string) => ({ id, texto: `nota ${id}`, autor, agentId, ts })
   const d = datosEscena({
     ...base,
     lista: [ej('e', `${P}explorador`)],
     notas: [
+      nota('0', 'tester', 5),
+      nota('00', 'tester', 6),
       nota('1', 'tester', 10),
       nota('2', 'explorador', AHORA - 300, 'e'),
       nota('3', 'claude', AHORA - 200),
       nota('4', 'revisor', AHORA - 100, 'otro'),
     ],
   })
-  expect(d.totalNotas).toBe(4)
+  expect(d.totalNotas).toBe(6)
   expect(d.notas).toEqual([
+    { autor: 'tester', texto: 'nota 00', edadMs: AHORA - 6, desde: undefined },
+    { autor: 'tester', texto: 'nota 1', edadMs: AHORA - 10, desde: undefined },
     { autor: 'explorador', texto: 'nota 2', edadMs: 300, desde: 'e' },
     { autor: 'claude', texto: 'nota 3', edadMs: 200, desde: 'claude' },
     { autor: 'revisor', texto: 'nota 4', edadMs: 100, desde: undefined },

@@ -45,6 +45,10 @@ export type DatosEscena = {
   totalNotas?: number
   /** Roles del equipo que no trabajan ahora. */
   enEspera: string[]
+  /** Tarjetas por fila, de 2 a 6 (por defecto 3): el panel la elige según su ancho. */
+  columnas?: number
+  /** Ancho del SVG en píxeles; el panel lo encoge hasta su hueco (por defecto, 1,3 veces el viewBox). */
+  anchoPx?: number
 }
 
 const TINTA = '#23262D'
@@ -76,6 +80,10 @@ export const DURACION_AVION_MS = 2200
 export const DURACION_POSTIT_MS = 2200
 /** Más tarjetas no caben en el tamaño máximo del SVG: el resto sale como «+N». */
 export const MAX_TARJETAS = 12
+export const MIN_COLUMNAS = 2
+export const MAX_COLUMNAS = 6
+/** Notas que caben en el tablero, como mucho. */
+export const MAX_NOTAS = 5
 
 // ---------- utilidades de SVG ----------
 
@@ -576,16 +584,30 @@ export function personajeEscena(estilo: EstiloPersonajes, rol: string, pose: Pos
 
 // ---------- escenario ----------
 
-const W = 422
 const CW = 128
 const CH = 150
 const GAP = 10
 const GAPY = 22
 const PAD = 9
 const ARRIBA = 12
-const COLUMNAS = 3
-/** Tamaño de dibujo frente al viewBox: si el panel es más estrecho, el SVG se encoge. */
+/** Tamaño de dibujo por defecto frente al viewBox; el panel lo encoge hasta su hueco. */
 const ESCALA = 1.3
+
+/** Tarjetas por fila, entre MIN_COLUMNAS y MAX_COLUMNAS. */
+export function normalizarColumnas(n: number | undefined): number {
+  if (n === undefined || !Number.isFinite(n)) return 3
+  return Math.max(MIN_COLUMNAS, Math.min(MAX_COLUMNAS, Math.floor(n)))
+}
+
+/** Ancho del viewBox para `cols` tarjetas por fila. */
+export function anchoEscena(cols: number): number {
+  return 2 * PAD + cols * CW + (cols - 1) * GAP
+}
+
+/** Notas del tablero que se ven con `cols` tarjetas por fila. */
+export function notasVisibles(cols: number): number {
+  return Math.max(2, Math.min(MAX_NOTAS, cols))
+}
 
 const CSS = [
   '.ea-rebote{animation:ea-rebote 1.1s ease-in-out infinite}',
@@ -616,14 +638,14 @@ const CSS = [
 
 type Punto = { x: number; y: number }
 
-function posicion(i: number): Punto {
-  return { x: PAD + (i % COLUMNAS) * (CW + GAP), y: ARRIBA + Math.floor(i / COLUMNAS) * (CH + GAPY) }
+function posicion(i: number, cols: number): Punto {
+  return { x: PAD + (i % cols) * (CW + GAP), y: ARRIBA + Math.floor(i / cols) * (CH + GAPY) }
 }
 
 const NIVELES: Record<string, number> = { low: 1, bajo: 1, medium: 2, medio: 2, high: 3, alto: 3, xhigh: 4, max: 5 }
 
-function tarjetaSvg(estilo: EstiloPersonajes, i: number, a: TarjetaEscena): string {
-  const { x, y } = posicion(i)
+function tarjetaSvg(estilo: EstiloPersonajes, i: number, a: TarjetaEscena, cols: number): string {
+  const { x, y } = posicion(i, cols)
   const color = colorDe(a.rol)
   const borde =
     a.pose === 'preguntando' ? VIOLETA : a.pose === 'entregando' ? VERDE : a.pose === 'fallando' ? ROJO : a.pose === 'quieto' ? '#4A4E57' : color
@@ -699,8 +721,8 @@ function tarjetaSvg(estilo: EstiloPersonajes, i: number, a: TarjetaEscena): stri
   return g({}, partes)
 }
 
-function masTarjetas(i: number, n: number): string {
-  const { x, y } = posicion(i)
+function masTarjetas(i: number, n: number, cols: number): string {
+  const { x, y } = posicion(i, cols)
   return g(
     {},
     r(x, y, CW, CH, { rx: 14, fill: '#22252C', stroke: '#3A3E47', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }),
@@ -712,19 +734,20 @@ function masTarjetas(i: number, n: number): string {
 const ALTO_TABLERO = 104
 const ALTO_NOTA = 62
 
-function anchoNota(): number {
-  return (W - 2 * PAD - 16 - 2 * 8) / 3
+function anchoNota(cols: number): number {
+  const n = notasVisibles(cols)
+  return (anchoEscena(cols) - 2 * PAD - 16 - (n - 1) * 8) / n
 }
 
-/** Posición de la nota k (0..2) del tablero. */
-function posNota(y: number, k: number): Punto {
-  return { x: PAD + 8 + k * (anchoNota() + 8), y: y + 30 }
+/** Posición de la nota k del tablero. */
+function posNota(y: number, k: number, cols: number): Punto {
+  return { x: PAD + 8 + k * (anchoNota(cols) + 8), y: y + 30 }
 }
 
 const COLORES_NOTA = ['#FFF3B0', '#C8F1DF', '#CDEFF3', '#F9D6E4', '#DCE6FF']
 
-function tableroSvg(y: number, notas: NotaEscena[], total: number): string {
-  const w = W - 2 * PAD
+function tableroSvg(y: number, notas: NotaEscena[], total: number, cols: number): string {
+  const w = anchoEscena(cols) - 2 * PAD
   const partes = [
     r(PAD, y, w, ALTO_TABLERO, { rx: 14, fill: TARJETA, stroke: '#4A4E57', 'stroke-width': 1.5 }),
     r(PAD + 6, y + 24, w - 12, ALTO_TABLERO - 30, { rx: 8, fill: '#B98B5E', stroke: '#7A5535', 'stroke-width': 3 }),
@@ -737,18 +760,19 @@ function tableroSvg(y: number, notas: NotaEscena[], total: number): string {
       'text-anchor': 'end',
     }),
   ]
-  const visibles = notas.slice(-3)
+  const visibles = notas.slice(-notasVisibles(cols))
   if (visibles.length === 0) {
     partes.push(
       t(PAD + w / 2, y + 66, 'Sin notas todavía', { 'font-family': FUENTE, 'font-size': 10, fill: '#5B3E24', 'text-anchor': 'middle', opacity: 0.8 }),
     )
   }
-  const an = anchoNota()
+  const an = anchoNota(cols)
+  const letras = Math.max(8, Math.floor((an - 14) / 5))
   visibles.forEach((n, k) => {
-    const { x: nx, y: ny } = posNota(y, k)
-    const rot = [-2.5, 2, -1.5][k]!
+    const { x: nx, y: ny } = posNota(y, k, cols)
+    const rot = [-2.5, 2, -1.5, 1.5, -2][k % 5]!
     const color = colorDe(n.autor)
-    const [l1 = '', l2 = ''] = partirLineas(n.texto, 22, 2)
+    const [l1 = '', l2 = ''] = partirLineas(n.texto, letras, 2)
     const nota = g(
       { transform: `rotate(${rot} ${nx + an / 2} ${ny + ALTO_NOTA / 2})` },
       r(nx + 2, ny + 3, an, ALTO_NOTA, { rx: 2, fill: '#000', opacity: 0.22 }),
@@ -774,11 +798,11 @@ function tableroSvg(y: number, notas: NotaEscena[], total: number): string {
   return partes.join('')
 }
 
-function enEsperaSvg(estilo: EstiloPersonajes, y: number, roles: string[]): string {
+function enEsperaSvg(estilo: EstiloPersonajes, y: number, roles: string[], cols: number): string {
   const partes = [t(PAD + 2, y + 10, 'EN ESPERA', { 'font-family': FUENTE, 'font-size': 9, 'font-weight': 800, fill: '#7D828C', 'letter-spacing': 1.2 })]
   roles.forEach((rol, i) => {
-    const x = PAD + (i % 3) * (CW + GAP)
-    const yy = y + 18 + Math.floor(i / 3) * 38
+    const x = PAD + (i % cols) * (CW + GAP)
+    const yy = y + 18 + Math.floor(i / cols) * 38
     partes.push(r(x, yy, CW, 30, { rx: 15, fill: '#22252C', stroke: '#33363E' }))
     partes.push(g({ transform: `translate(${x + 4} ${yy - 2}) scale(${(34 / 64).toFixed(4)})` }, personajeEscena(estilo, rol, 'durmiendo')))
     partes.push(t(x + 40, yy + 19, nombreRol(rol), { 'font-family': FUENTE, 'font-size': 10, 'font-weight': 600, fill: '#8C919B' }))
@@ -790,8 +814,8 @@ function nombreRol(rol: string): string {
   return rol.charAt(0).toUpperCase() + rol.slice(1)
 }
 
-function altoEnEspera(n: number): number {
-  return n === 0 ? 0 : 18 + Math.ceil(n / 3) * 38
+function altoEnEspera(n: number, cols: number): number {
+  return n === 0 ? 0 : 18 + Math.ceil(n / cols) * 38
 }
 
 // ---------- mensajes ----------
@@ -858,31 +882,40 @@ function mensajeSvg(m: Mensaje, k: number): { css: string; svg: string } {
 }
 
 /** Centro del personaje de la tarjeta i. */
-function centro(i: number): Punto {
-  const { x, y } = posicion(i)
+function centro(i: number, cols: number): Punto {
+  const { x, y } = posicion(i, cols)
   return { x: x + CW / 2, y: y + 62 }
 }
 
 /** Centro de la tarjeta i. */
-function centroTarjeta(i: number): Punto {
-  const { x, y } = posicion(i)
+function centroTarjeta(i: number, cols: number): Punto {
+  const { x, y } = posicion(i, cols)
   return { x: x + CW / 2, y: y + CH / 2 }
 }
 
-/**
- * Línea discontinua y rayo entre dos tarjetas. La línea va recta de centro a centro (detrás
- * de las tarjetas, así que solo asoma en los huecos) y el rayo cae en el hueco por el que
- * sale de la primera: entre dos vecinas, justo en medio.
- */
-function rayoEntre(i: number, j: number): { linea: string; rayo: string } {
-  const a = centroTarjeta(i)
-  const b = centroTarjeta(j)
+/** Punto del hueco por el que la recta de `a` a `b` sale de la tarjeta de `a`. */
+function salida(a: Punto, b: Punto): Punto {
   const dx = b.x - a.x
   const dy = b.y - a.y
   const tx = dx === 0 ? Infinity : (CW / 2 + GAP / 2) / Math.abs(dx)
   const ty = dy === 0 ? Infinity : (CH / 2 + GAPY / 2) / Math.abs(dy)
   const k = Math.min(tx, ty, 1)
-  const m = { x: a.x + dx * k, y: a.y + dy * k }
+  return { x: a.x + dx * k, y: a.y + dy * k }
+}
+
+/**
+ * Línea discontinua y rayo entre dos tarjetas. La línea va recta de centro a centro (detrás
+ * de las tarjetas, así que solo asoma en los huecos) y el rayo cae en un hueco de una de las
+ * dos: entre dos vecinas, justo en medio. Si ese hueco ya tiene rayo (`usados`), en el otro.
+ */
+function rayoEntre(i: number, j: number, cols: number, usados: Punto[] = []): { linea: string; rayo: string } {
+  const a = centroTarjeta(i, cols)
+  const b = centroTarjeta(j, cols)
+  const libre = (q: Punto) => usados.every(u => Math.hypot(u.x - q.x, u.y - q.y) > 44)
+  const ma = salida(a, b)
+  const mb = salida(b, a)
+  const m = libre(ma) ? ma : mb
+  usados.push(m)
   return {
     linea: p(`M${f1(a.x)} ${f1(a.y)}L${f1(b.x)} ${f1(b.y)}`, {
       fill: 'none',
@@ -906,10 +939,12 @@ function rayoEntre(i: number, j: number): { linea: string; rayo: string } {
 
 // ---------- montaje ----------
 
-export function altoEscena(d: Pick<DatosEscena, 'tarjetas' | 'enEspera'>): number {
+export function altoEscena(d: Pick<DatosEscena, 'tarjetas' | 'enEspera' | 'columnas'>): number {
+  const cols = normalizarColumnas(d.columnas)
   const n = Math.min(d.tarjetas.length, MAX_TARJETAS)
-  const filas = Math.max(1, Math.ceil(n / COLUMNAS))
-  return ARRIBA + filas * CH + (filas - 1) * GAPY + 14 + ALTO_TABLERO + 14 + altoEnEspera(d.enEspera.length) + (d.enEspera.length ? 8 : 0)
+  const filas = Math.max(1, Math.ceil(n / cols))
+  const espera = altoEnEspera(d.enEspera.length, cols)
+  return ARRIBA + filas * CH + (filas - 1) * GAPY + 14 + ALTO_TABLERO + (espera ? 14 + espera : 0) + 6
 }
 
 /** SVG del escenario completo. */
@@ -918,35 +953,35 @@ export function escenaSvg(d: DatosEscena): string {
   const sobran = todas.length > MAX_TARJETAS ? todas.length - (MAX_TARJETAS - 1) : 0
   const visibles = sobran ? todas.slice(0, MAX_TARJETAS - 1) : todas
   const indice = new Map(visibles.map((a, i) => [a.id, i]))
+  const cols = normalizarColumnas(d.columnas)
+  const W = anchoEscena(cols)
   const H = altoEscena(d)
   const n = visibles.length + (sobran ? 1 : 0)
-  const filas = Math.max(1, Math.ceil(n / COLUMNAS))
+  const filas = Math.max(1, Math.ceil(n / cols))
   const yTablero = ARRIBA + filas * CH + (filas - 1) * GAPY + 14
   const yEspera = yTablero + ALTO_TABLERO + 14
 
   const partes: string[] = [
     '<defs>',
-    '<pattern id="ea-puntos" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#2C2F37"/></pattern>',
     '<pattern id="ea-corcho" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".8" fill="#9A6E45"/><circle cx="5" cy="4.5" r=".6" fill="#D2A877"/></pattern>',
     '</defs>',
-    r(0, 0, W, H, { rx: 18, fill: FONDO }),
-    r(0, 0, W, H, { rx: 18, fill: 'url(#ea-puntos)' }),
   ]
   // Rayos entre los que editan el mismo archivo, en cadena: la línea va detrás de las
   // tarjetas (solo se ve en los huecos) y el rayo encima, entre las dos.
   const enChoque = visibles.map((a, i) => (a.colision ? i : -1)).filter(i => i >= 0)
   const rayos: string[] = []
+  const usados: Punto[] = []
   for (let k = 0; k + 1 < enChoque.length; k++) {
-    const { linea, rayo } = rayoEntre(enChoque[k]!, enChoque[k + 1]!)
+    const { linea, rayo } = rayoEntre(enChoque[k]!, enChoque[k + 1]!, cols, usados)
     partes.push(linea)
     rayos.push(rayo)
   }
-  visibles.forEach((a, i) => partes.push(tarjetaSvg(d.estilo, i, a)))
-  if (sobran) partes.push(masTarjetas(visibles.length, sobran))
+  visibles.forEach((a, i) => partes.push(tarjetaSvg(d.estilo, i, a, cols)))
+  if (sobran) partes.push(masTarjetas(visibles.length, sobran, cols))
   partes.push(...rayos)
 
-  partes.push(tableroSvg(yTablero, d.notas, Math.max(d.totalNotas ?? 0, d.notas.length)))
-  if (d.enEspera.length) partes.push(enEsperaSvg(d.estilo, yEspera, d.enEspera))
+  partes.push(tableroSvg(yTablero, d.notas, Math.max(d.totalNotas ?? 0, d.notas.length), cols))
+  if (d.enEspera.length) partes.push(enEsperaSvg(d.estilo, yEspera, d.enEspera, cols))
 
   // Mensajes en vuelo.
   const mensajes: Mensaje[] = []
@@ -955,23 +990,23 @@ export function escenaSvg(d: DatosEscena): string {
     const o = origen(a)
     if (o === undefined || o === i) return
     if (a.pose === 'llegando' && a.transcurridoMs < DURACION_SOBRE_MS) {
-      mensajes.push({ clase: 'sobre', figura: SOBRE, desde: centro(o), hasta: centro(i), duracionMs: DURACION_SOBRE_MS, transcurridoMs: a.transcurridoMs })
+      mensajes.push({ clase: 'sobre', figura: SOBRE, desde: centro(o, cols), hasta: centro(i, cols), duracionMs: DURACION_SOBRE_MS, transcurridoMs: a.transcurridoMs })
     } else if (a.pose === 'entregando' && a.transcurridoMs < DURACION_AVION_MS) {
-      mensajes.push({ clase: 'avion', figura: AVION, desde: centro(i), hasta: centro(o), duracionMs: DURACION_AVION_MS, transcurridoMs: a.transcurridoMs })
+      mensajes.push({ clase: 'avion', figura: AVION, desde: centro(i, cols), hasta: centro(o, cols), duracionMs: DURACION_AVION_MS, transcurridoMs: a.transcurridoMs })
     } else if (a.pose === 'preguntando') {
-      mensajes.push({ clase: 'globo', figura: GLOBO, desde: centro(i), hasta: centro(o), duracionMs: 3000 })
+      mensajes.push({ clase: 'globo', figura: GLOBO, desde: centro(i, cols), hasta: centro(o, cols), duracionMs: 3000 })
     }
   })
-  d.notas.slice(-3).forEach((nota, k) => {
+  d.notas.slice(-notasVisibles(cols)).forEach((nota, k) => {
     if (nota.edadMs >= DURACION_POSTIT_MS || nota.desde === undefined) return
     const i = indice.get(nota.desde)
     if (i === undefined) return
-    const destino = posNota(yTablero, k)
+    const destino = posNota(yTablero, k, cols)
     mensajes.push({
       clase: 'postit',
       figura: postit(colorDe(nota.autor)),
-      desde: centro(i),
-      hasta: { x: destino.x + anchoNota() / 2, y: destino.y + ALTO_NOTA / 2 },
+      desde: centro(i, cols),
+      hasta: { x: destino.x + anchoNota(cols) / 2, y: destino.y + ALTO_NOTA / 2 },
       duracionMs: DURACION_POSTIT_MS,
       transcurridoMs: nota.edadMs,
     })
@@ -987,7 +1022,9 @@ export function escenaSvg(d: DatosEscena): string {
   })
   css.push('@media (prefers-reduced-motion: reduce){*{animation:none!important}}')
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${Math.round(W * ESCALA)}" height="${Math.round(H * ESCALA)}"><style>${css.join('')}</style>${partes.join('')}</svg>`
+  const ancho = Math.max(1, Math.round(d.anchoPx ?? W * ESCALA))
+  const alto = Math.round((H * ancho) / W)
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${ancho}" height="${alto}"><style>${css.join('')}</style>${partes.join('')}</svg>`
 }
 
 /** Texto alternativo del escenario. */

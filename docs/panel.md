@@ -113,9 +113,9 @@ reposo      llegando    trabajando  preguntando entregando  fallando
 
 ### Vista de escenario
 
-Un solo dibujo SVG, interactivo (al pasar el ratón por una tarjeta sale el nombre y la tarea). Se dibuja un 30 % más grande que su tamaño base y se encoge si el panel es más estrecho.
+Un solo dibujo SVG, interactivo (al pasar el ratón por una tarjeta sale el nombre y la tarea). Ocupa todo el ancho del panel y no tiene fondo propio, así que se ve sobre el del panel, como la vista simple. Se adapta al ancho: de 2 tarjetas por fila en un panel estrecho a 6 en uno muy ancho (más o menos una columna por cada 165 px), y se vuelve a dibujar cuando el panel cambia de ancho.
 
-- **Tarjetas**: Claude (la conversación principal) va siempre la primera. Detrás van los Directores y el resto de agentes visibles, por orden de llegada, de tres en tres por fila. Cada tarjeta lleva:
+- **Tarjetas**: Claude (la conversación principal) va siempre la primera. Detrás van los Directores y el resto de agentes visibles, por orden de llegada, tantas por fila como quepan. Cada tarjeta lleva:
   - arriba, el modelo y unos puntos con el esfuerzo;
   - una insignia de estado arriba a la derecha: tres puntos mientras trabaja, `?` violeta si pregunta, check verde si entregó, aspa roja si falló y triángulo ámbar `!` si edita un archivo que otro agente activo también editó;
   - el personaje grande en su pose, el nombre en mayúsculas y la tarea (o la pregunta);
@@ -129,7 +129,7 @@ Un solo dibujo SVG, interactivo (al pasar el ratón por una tarjeta sale el nomb
   - una línea discontinua y un rayo unen a los que editan el mismo archivo.
 
   El encargo y el informe van entre el agente y su padre si este también está en escena; si no, con Claude. Las animaciones de una sola vez continúan donde iban aunque el panel se repinte.
-- **Tablero**: un corcho con las tres notas más recientes, cada una con una chincheta del color de su autor. La que acaba de llegar aparece con un pequeño salto.
+- **Tablero**: un corcho con las notas más recientes, tantas como columnas haya (de 2 a 5), cada una con una chincheta del color de su autor. Arriba a la derecha dice cuántas hay en total. La que acaba de llegar aparece con un pequeño salto.
 - **En espera**: los roles del equipo que no tienen tarjeta, dormidos y en miniatura.
 - Caben 12 tarjetas. Si hay más agentes, la última dice `+N agentes más`.
 - Con `prefers-reduced-motion` las animaciones se apagan.

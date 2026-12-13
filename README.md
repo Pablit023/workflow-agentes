@@ -66,7 +66,7 @@ El detalle del enrutado y del escalado está en [docs/enrutado-de-fallos.md](doc
 
 El panel tiene ocho secciones, de arriba abajo: **Uso** (límites de la suscripción y contexto), **Ahora** (el equipo trabajando), **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub** (un bloque plegable con la rama, la PR y sus checks), **Tablero** (un bloque plegable con las últimas notas del equipo), **Modelos** (un bloque plegable) y **Avisos** (sonido y notificaciones).
 
-En el escritorio, VS Code y el móvil, **Ahora** se ve por defecto como un **escenario**: una tarjeta grande por agente activo, con Claude primero, y los mensajes que se pasan animados. El sobre lleva el encargo, el avión de papel el informe y el bocadillo violeta la pregunta. El pósit vuela al tablero de corcho y un rayo une a los que editan el mismo archivo. Los roles libres esperan dormidos en miniatura.
+En el escritorio, VS Code y el móvil, **Ahora** se ve por defecto como un **escenario**: una tarjeta grande por agente activo, con Claude primero, y los mensajes que se pasan animados. El sobre lleva el encargo, el avión de papel el informe y el bocadillo violeta la pregunta. El pósit vuela al tablero de corcho y un rayo une a los que editan el mismo archivo. Los roles libres esperan dormidos en miniatura. Ocupa todo el ancho del panel y pone más tarjetas por fila cuanto más ancho es.
 
 ![Escenario del panel con personajes gota: Claude, el Director y cuatro subagentes, el tablero y los roles en espera](docs/images/escenario-gotas.svg)
 
