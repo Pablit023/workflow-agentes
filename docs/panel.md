@@ -61,7 +61,14 @@ Debajo del de relevo está el botón **Informe: guardar historial en Markdown**.
 
 ### Ahora
 
-Un árbol con el Director arriba y, debajo, los subagentes que trabajan. Cada nodo lleva su propio muñequito, con la herramienta de su rol:
+Tiene dos vistas, que se cambian con el botón **Vista** de su cabecera:
+
+- **Escenario** (por defecto): tarjetas grandes con personajes animados y los mensajes que se pasan los agentes. Ver [Vista de escenario](#vista-de-escenario).
+- **Simple**: el árbol de siempre, descrito a continuación.
+
+En el terminal no hay SVG: se ve siempre el árbol de texto y no salen los botones.
+
+La vista simple es un árbol con el Director arriba y, debajo, los subagentes que trabajan. Cada nodo lleva su propio muñequito, con la herramienta de su rol:
 
 | Rol | Herramienta (SVG) | Glifo en terminal |
 | --- | --- | --- |
@@ -101,8 +108,49 @@ reposo      llegando    trabajando  preguntando entregando  fallando
 
   Las figuras están en `hooks/caras.ts`. En `fallando`, la primera línea es `(×_×)✗` y la segunda lleva la herramienta del rol (`_█_≡` para el Programador). Los iconos son de una sola celda y sin variante emoji (nada de ✉, ✈ ni ⌨, que algunas terminales dibujan a doble ancho), así que no descuadran las ramas.
 
-- **Escritorio, VS Code y móvil**: cada muñequito es un SVG de 32 px animado con CSS (solo `transform` y `opacity`). En escritorio, al pasar el ratón aparece la tarea del agente. En VS Code el SVG se muestra como imagen, así que no tiene ese tooltip; el texto alternativo sí está.
+- **Escritorio, VS Code y móvil** (vista simple): cada muñequito es un SVG de 32 px animado con CSS (solo `transform` y `opacity`). En escritorio, al pasar el ratón aparece la tarea del agente. En VS Code el SVG se muestra como imagen, así que no tiene ese tooltip; el texto alternativo sí está.
 - Con `prefers-reduced-motion` las animaciones se apagan y cada muñequito queda en su postura.
+
+### Vista de escenario
+
+Un solo dibujo SVG, interactivo (al pasar el ratón por una tarjeta sale el nombre y la tarea). Se dibuja un 30 % más grande que su tamaño base y se encoge si el panel es más estrecho.
+
+- **Tarjetas**: Claude (la conversación principal) va siempre la primera. Detrás van los Directores y el resto de agentes visibles, por orden de llegada, de tres en tres por fila. Cada tarjeta lleva:
+  - arriba, el modelo y unos puntos con el esfuerzo;
+  - una insignia de estado arriba a la derecha: tres puntos mientras trabaja, `?` violeta si pregunta, check verde si entregó, aspa roja si falló y triángulo ámbar `!` si edita un archivo que otro agente activo también editó;
+  - el personaje grande en su pose, el nombre en mayúsculas y la tarea (o la pregunta);
+  - abajo, una barra (con brillo mientras trabaja, verde al entregar, roja al fallar, violeta al preguntar) y el tiempo.
+- **Claude** cambia según la sesión: trabaja mientras responde, pregunta cuando espera tu respuesta y se queda quieto entre mensajes.
+- **Mensajes en vuelo**:
+  - un sobre vuela de quien da el encargo al agente durante sus primeros 1,5 s;
+  - un avión de papel vuelve con el informe durante 2,2 s al entregar;
+  - un bocadillo violeta con `?` va y viene mientras la pregunta sigue vigente;
+  - un pósit vuela de la tarjeta del autor al tablero cuando se escribe una nota;
+  - una línea discontinua y un rayo unen a los que editan el mismo archivo.
+
+  El encargo y el informe van entre el agente y su padre si este también está en escena; si no, con Claude. Las animaciones de una sola vez continúan donde iban aunque el panel se repinte.
+- **Tablero**: un corcho con las tres notas más recientes, cada una con una chincheta del color de su autor. La que acaba de llegar aparece con un pequeño salto.
+- **En espera**: los roles del equipo que no tienen tarjeta, dormidos y en miniatura.
+- Caben 12 tarjetas. Si hay más agentes, la última dice `+N agentes más`.
+- Con `prefers-reduced-motion` las animaciones se apagan.
+
+El botón **Personajes** elige el estilo:
+
+| Rol | Gotas (accesorio) | Nuevos (silueta) |
+| --- | --- | --- |
+| Claude | Cascos con micro | Bocadillo de conversación con un destello |
+| Director | Gorra de mando con estrella | Cápsula alta con gorra |
+| Planificador | Lápiz en la cabeza | Hexágono con lápiz |
+| Programador | Gorra hacia atrás | Monitor con `>_` |
+| Tester | Gafas de laboratorio | Matraz con burbujas |
+| Revisor | Gafas y pajarita | Búho con gafas |
+| Investigador | Salacot | Detective con sombrero |
+| Explorador | Linterna frontal | Bolita con periscopio y luz |
+| Documentador | Boina | Libro abierto con pluma |
+
+Las dos preferencias se guardan en el almacén del plugin con la clave `vista` (`{ v: 1, modo, personajes }`) y valen para todos los proyectos y sesiones. Si el guardado falla, sale el toast `No se pudo guardar la preferencia de vista` y el panel conserva el cambio hasta que se cierre la sesión.
+
+Los colores del escenario son los de la tabla de [Iconos y colores](#iconos-y-colores), salvo Claude (`#D97757`), Director (`#F2C14E`), Tester (`#E8833A`) y Documentador (`#D4A373`), que cambian para distinguirse mejor en las tarjetas.
 
 ### Historial
 

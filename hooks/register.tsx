@@ -39,6 +39,7 @@ import {
   alConectarSuperficie,
   alEnviarPrompt,
   entregaPendiente,
+  estadoSesion,
   evaluarRelevo,
   iniciarRelevo,
   reiniciarAlFinalizarSesion,
@@ -81,6 +82,10 @@ import type { MapaEdiciones, Nota } from './tablero'
 import { recortar } from './relevo'
 import { informeMarkdown, nombreInforme, proyectoDe } from './informe'
 import { carpetaPlugin } from './relevo-motor'
+import { CLAVE_VISTA, VISTA_POR_DEFECTO, alternarVista, etiquetaVista, normalizarVista } from './vista'
+import type { PrefsVista } from './vista'
+import { altEscena, escenaSvg } from './escena'
+import type { DatosEscena, PoseEscena, TarjetaEscena } from './escena'
 
 const PANEL = 'workflow-agentes'
 const PREFIJO = 'workflow-agentes:'
@@ -113,6 +118,13 @@ const avisos = atom(
   { plugin: 'workflow-agentes', key: 'avisos' } as const,
   AVISOS_POR_DEFECTO,
   { shape: 'avisos-1' },
+)
+
+// Vista del panel y estilo de los personajes; la copia persistente vive en $.store.
+const vista = atom(
+  { plugin: 'workflow-agentes', key: 'vista' } as const,
+  VISTA_POR_DEFECTO,
+  { shape: 'vista-1' },
 )
 
 // Si la sección de modelos del panel está desplegada.
@@ -479,6 +491,59 @@ async function cambiarAviso($: Dolar, campo: 'sonido' | 'notificaciones'): Promi
     await tarea
   } finally {
     escriturasAvisos--
+  }
+}
+
+// Cambios de vista sin guardar todavía: mientras haya alguno, leerVista no pisa el átomo.
+let escriturasVista = 0
+
+/** Lee las preferencias de vista del store y las deja en el átomo. Nunca lanza. */
+async function leerVista($: Dolar): Promise<PrefsVista> {
+  const delAtomo = async () => {
+    try {
+      return normalizarVista(await read($, vista))
+    } catch {
+      return normalizarVista(undefined)
+    }
+  }
+  if (escriturasVista > 0) return delAtomo()
+  try {
+    const prefs = normalizarVista(await $.store.get(CLAVE_VISTA))
+    if (escriturasVista > 0) return delAtomo()
+    try {
+      const actual = await read($, vista)
+      if (JSON.stringify(actual) !== JSON.stringify(prefs)) {
+        await update($, vista, previo => (escriturasVista > 0 ? previo : prefs))
+      }
+    } catch {
+      // el átomo solo es la copia para el panel
+    }
+    return prefs
+  } catch {
+    return delAtomo()
+  }
+}
+
+/** Cambia la vista o el estilo de los personajes y lo guarda en la cola. Nunca lanza. */
+async function cambiarVista($: Dolar, campo: 'modo' | 'personajes'): Promise<void> {
+  escriturasVista++
+  try {
+    try {
+      await update($, vista, actual => alternarVista(normalizarVista(actual), campo))
+    } catch {
+      return
+    }
+    const tarea = colaEscrituras.then(async () => {
+      try {
+        await $.store.set(CLAVE_VISTA, normalizarVista(await read($, vista)))
+      } catch {
+        avisar($, 'No se pudo guardar la preferencia de vista')
+      }
+    })
+    colaEscrituras = tarea
+    await tarea
+  } finally {
+    escriturasVista--
   }
 }
 
@@ -859,6 +924,75 @@ export function lineasArbol(arbol: Arbol): LineaArbol[] {
   return salida
 }
 
+/**
+ * Datos del escenario (puro): Claude primero, luego los Directores y el resto por orden de
+ * llegada; los roles sin tarjeta quedan en espera; las tres notas más recientes del tablero.
+ */
+export function datosEscena(o: {
+  lista: readonly EjecucionAgente[]
+  ahora: number
+  estilo: PrefsVista['personajes']
+  colisiones: readonly string[]
+  /** Notas del tablero de la más antigua a la más nueva. */
+  notas: readonly Nota[]
+  /** Notas que hay en el tablero (por defecto, las que se pasan). */
+  totalNotas?: number
+  estado: 'busy' | 'waiting' | 'idle'
+  modeloClaude?: string
+  inicioSesion?: number
+}): DatosEscena {
+  const claude: TarjetaEscena = {
+    id: 'claude',
+    rol: 'claude',
+    nombre: 'Claude',
+    pose: o.estado === 'busy' ? 'trabajando' : o.estado === 'waiting' ? 'preguntando' : 'quieto',
+    modelo: o.modeloClaude,
+    tarea: o.estado === 'busy' ? 'Trabajando contigo' : o.estado === 'waiting' ? 'Espera tu respuesta' : 'Esperando tu mensaje',
+    tiempo: o.inicioSesion ? duracion(o.ahora - o.inicioSesion) : '',
+    transcurridoMs: 0,
+  }
+  const visibles = o.lista
+    .map(una => ({ una, fase: faseAgente(una, o.ahora, o.lista) }))
+    .filter((x): x is { una: EjecucionAgente; fase: Fase } => x.fase !== undefined && x.fase !== 'reposo')
+    .sort(
+      (a, b) =>
+        Number(esDirector(b.una.tipo)) - Number(esDirector(a.una.tipo)) || a.una.inicio - b.una.inicio,
+    )
+  const ids = new Set(visibles.map(v => v.una.id))
+  const tarjetas: TarjetaEscena[] = [
+    claude,
+    ...visibles.map(({ una, fase }) => {
+      const cerrada = fase === 'entregando' || fase === 'fallando' || fase === 'preguntando'
+      return {
+        id: una.id,
+        rol: rolDe(una.tipo),
+        nombre: nombreAgente(una.tipo),
+        pose: fase as PoseEscena,
+        modelo: una.modelo ? modeloCorto(una.modelo) : undefined,
+        esfuerzo: una.esfuerzo,
+        tarea: (fase === 'preguntando' && una.pregunta) || una.descripcion || una.encargo,
+        tiempo: duracion((cerrada ? (una.fin ?? o.ahora) : o.ahora) - una.inicio),
+        colision: una.estado === 'trabajando' && o.colisiones.includes(una.id),
+        transcurridoMs: transcurrido(una, fase, o.ahora),
+        padre: una.padre && ids.has(una.padre) ? una.padre : 'claude',
+      }
+    }),
+  ]
+  const ocupados = new Set(visibles.map(v => rolDe(v.una.tipo)))
+  return {
+    estilo: o.estilo,
+    tarjetas,
+    totalNotas: o.totalNotas ?? o.notas.length,
+    notas: o.notas.slice(-3).map(n => ({
+      autor: n.autor,
+      texto: n.texto,
+      edadMs: Math.max(0, o.ahora - n.ts),
+      desde: n.agentId && ids.has(n.agentId) ? n.agentId : n.autor === 'claude' ? 'claude' : undefined,
+    })),
+    enEspera: ROLES.filter(rol => !ocupados.has(rol)),
+  }
+}
+
 /** Figura de un nodo: Svg en las superficies que lo dibujan, texto en la terminal. */
 type Elementos = {
   Box: ElementConstructor<BoxProps>
@@ -1122,6 +1256,7 @@ export const register: Register = (on, options) => {
     }
     await leerConfig($).catch(() => {})
     await leerAvisos($).catch(() => {})
+    await leerVista($).catch(() => {})
     void refrescarGithub($)
 
     return next(e)
@@ -1131,6 +1266,7 @@ export const register: Register = (on, options) => {
     await $.ui.open({ id: PANEL, title: 'Equipo de agentes' })
     await leerConfig($).catch(() => {})
     await leerAvisos($).catch(() => {})
+    await leerVista($).catch(() => {})
     await cargarTablero($)
     void refrescarGithub($)
 
@@ -1213,6 +1349,7 @@ export const register: Register = (on, options) => {
     } catch {
       // el relevo no debe afectar a la sesión
     }
+    pulsar($) // la tarjeta de Claude del escenario sigue el estado de la sesión
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -1553,9 +1690,31 @@ export const register: Register = (on, options) => {
     const githubDesplegado = await read($, githubAbierto)
     const lineasGh = githubDesplegado && estadoGithub ? lineasGithub(estadoGithub) : []
     const nCambiados = cambiados(config)
-    const notasTablero: Nota[] = (await read($, tablero)).slice(-5).reverse()
+    const todasLasNotas = await read($, tablero)
+    const notasTablero: Nota[] = todasLasNotas.slice(-5).reverse()
     const tableroDesplegado = await read($, tableroAbierto)
     const enColision = await read($, colisiones)
+    const prefsVista = normalizarVista(await read($, vista))
+    let escena: DatosEscena | undefined
+    if (Svg && prefsVista.modo === 'escenario') {
+      let modeloClaude: string | undefined
+      try {
+        modeloClaude = modeloCorto(await $.session.model())
+      } catch {
+        // sin modelo la tarjeta de Claude sale sin él
+      }
+      escena = datosEscena({
+        lista,
+        ahora,
+        estilo: prefsVista.personajes,
+        colisiones: enColision,
+        notas: [...notasTablero].reverse(),
+        totalNotas: todasLasNotas.length,
+        estado: estadoSesion(),
+        modeloClaude,
+        inicioSesion: medida.startedAt || undefined,
+      })
+    }
     const filas = Math.max(
       3,
       (e.viewport?.rows ?? 30) -
@@ -1627,146 +1786,176 @@ export const register: Register = (on, options) => {
         </Box>
 
         <Box flexDirection="column">
-          <Text bold>Ahora</Text>
-          <Box key="raiz" flexDirection="row" gap={1}>
-            <Box flexDirection="column">
-              <Text mono dimColor>{' '}</Text>
-              <Text mono dimColor>{prefijoDetalleRaiz(arbol)}</Text>
-            </Box>
-            {figuraNodo(
-              { Box, Text, Svg },
-              'raiz',
-              'director',
-              arbol.directorFase,
-              director || arbol.directorFase !== 'reposo' ? ESTILOS.director!.color : GRIS,
-              nombreAgente(`${PREFIJO}director`),
-              (director ?? arbol.directorReciente)?.descripcion,
-              (director ?? arbol.directorReciente)
-                ? transcurrido((director ?? arbol.directorReciente)!, arbol.directorFase, ahora)
-                : 0,
-              director || arbol.directorFase !== 'reposo' ? COLOR_SVG.director : GRIS_SVG,
-              (director ?? arbol.directorReciente)?.estado,
+          <Box key="ahora-cabecera" flexDirection="row" gap={1}>
+            <Text bold>Ahora</Text>
+            {Svg && (
+              <Button
+                key="vista-modo"
+                variant="secondary"
+                onPress={() => {
+                  void cambiarVista($ as Dolar, 'modo')
+                }}
+              >
+                {etiquetaVista(prefsVista, 'modo')}
+              </Button>
             )}
-            <Box flexDirection="column">
-              <Text mono wrap="truncate-end">
-                <Text
-                  key="raiz-nombre"
-                  bold
-                  color={
-                    !director && arbol.directorFase === 'fallando'
-                      ? 'error'
-                      : director || arbol.directorReciente
-                        ? ESTILOS.director!.color
-                        : GRIS
-                  }
-                >
-                  {ESTILOS.director!.icono} Director
-                  {arbol.directoresActivos > 1 ? ` ×${arbol.directoresActivos}` : ''}
-                </Text>
-                {!director && arbol.directorReciente && arbol.directorFase === 'fallando' ? (
-                  <Text color="error">
-                    {` · ${arbol.directorReciente.estado === 'detenido' ? 'se detuvo' : 'falló'} ✗ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`}
-                  </Text>
-                ) : (
-                  <Text dimColor>
-                    {director
-                      ? ` · ${etiquetaModelo(director)} · desde ${hora(director.inicio)} · ${consumo(director)}`
-                      : arbol.directorReciente && arbol.directorFase === 'entregando'
-                        ? ` · entregó ✓ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`
-                        : arbol.directorReciente
-                          ? ''
-                          : ' · en espera'}
-                  </Text>
-                )}
-                {director &&
-                  marcaAlerta(director).map(m => (
-                    <Text key={`raiz-alerta-${m.texto}`} color={m.color}>
-                      {m.texto}
-                    </Text>
-                  ))}
-                {director &&
-                  enColision.includes(director.id) && (
-                  <Text key="raiz-colision" color="warning">
-                    {' ⚠ mismo archivo'}
-                  </Text>
-                )}
-                {!director && arbol.directorReciente && arbol.directorFase === 'preguntando' && (
-                  <Text color={VIOLETA}>{` · pregunta: ${arbol.directorReciente.pregunta ?? ''}`}</Text>
-                )}
-              </Text>
-              <Text mono dimColor wrap="truncate-end">
-                {director ? director.descripcion || director.encargo : ''}
-              </Text>
-            </Box>
+            {escena && (
+              <Button
+                key="vista-personajes"
+                variant="secondary"
+                onPress={() => {
+                  void cambiarVista($ as Dolar, 'personajes')
+                }}
+              >
+                {etiquetaVista(prefsVista, 'personajes')}
+              </Button>
+            )}
           </Box>
-          {lineas.map(({ ejecucion: una, prefijo, prefijoDetalle, fase }) => {
-            const estilo = estiloAgente(una.tipo)
-            const entrega = fase === 'entregando'
-            const pregunta = fase === 'preguntando'
-            const falla = fase === 'fallando'
-            return (
-              <Box key={`nodo-${una.id}`} flexDirection="row" gap={1}>
-                <Box flexDirection="column">
-                  <Text mono dimColor>{prefijo}</Text>
-                  <Text mono dimColor>{prefijoDetalle}</Text>
-                </Box>
-                {figuraNodo(
-                  { Box, Text, Svg },
-                  `nodo-${una.id}`,
-                  rolDe(una.tipo),
-                  fase,
-                  estilo.color,
-                  nombreAgente(una.tipo),
-                  una.descripcion || una.encargo,
-                  transcurrido(una, fase, ahora),
-                  undefined,
-                  una.estado,
-                )}
-                <Box flexDirection="column">
-                  <Text mono wrap="truncate-end">
-                    <Text
-                      key={`nodo-${una.id}-nombre`}
-                      bold
-                      color={pregunta ? VIOLETA : falla ? 'error' : estilo.color}
-                    >
-                      {entrega ? '→' : pregunta ? '?' : falla ? '✗' : estilo.icono} {nombreAgente(una.tipo)}
-                    </Text>
-                    {entrega ? (
-                      <Text dimColor>
-                        {` · entregado ✓ · ${duracion((una.fin ?? una.inicio) - una.inicio)}`}
-                      </Text>
-                    ) : pregunta ? (
-                      <Text color={VIOLETA}>{` · pregunta: ${una.pregunta ?? ''}`}</Text>
-                    ) : falla ? (
-                      <Text color="error">
-                        {` · ${una.estado === 'detenido' ? 'se detuvo' : 'falló'} · ${duracion((una.fin ?? una.inicio) - una.inicio)}`}
-                      </Text>
-                    ) : (
-                      <Text dimColor>
-                        {` · ${etiquetaModelo(una)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
-                      </Text>
-                    )}
-                    {!entrega &&
-                      !pregunta &&
-                      !falla &&
-                      marcaAlerta(una).map(m => (
-                        <Text key={`nodo-${una.id}-alerta-${m.texto}`} color={m.color}>
-                          {m.texto}
-                        </Text>
-                      ))}
-                    {una.estado === 'trabajando' && enColision.includes(una.id) && (
-                      <Text key={`nodo-${una.id}-colision`} color="warning">
-                        {' ⚠ mismo archivo'}
-                      </Text>
-                    )}
-                  </Text>
-                  <Text mono dimColor wrap="truncate-end">
-                    {una.descripcion || una.encargo}
-                  </Text>
-                </Box>
+          {escena && Svg ? (
+            <Svg key="escena" source={escenaSvg(escena)} alt={altEscena(escena)} isInteractive />
+          ) : (
+            <Box key="arbol" flexDirection="column">
+            <Box key="raiz" flexDirection="row" gap={1}>
+              <Box flexDirection="column">
+                <Text mono dimColor>{' '}</Text>
+                <Text mono dimColor>{prefijoDetalleRaiz(arbol)}</Text>
               </Box>
-            )
-          })}
+              {figuraNodo(
+                { Box, Text, Svg },
+                'raiz',
+                'director',
+                arbol.directorFase,
+                director || arbol.directorFase !== 'reposo' ? ESTILOS.director!.color : GRIS,
+                nombreAgente(`${PREFIJO}director`),
+                (director ?? arbol.directorReciente)?.descripcion,
+                (director ?? arbol.directorReciente)
+                  ? transcurrido((director ?? arbol.directorReciente)!, arbol.directorFase, ahora)
+                  : 0,
+                director || arbol.directorFase !== 'reposo' ? COLOR_SVG.director : GRIS_SVG,
+                (director ?? arbol.directorReciente)?.estado,
+              )}
+              <Box flexDirection="column">
+                <Text mono wrap="truncate-end">
+                  <Text
+                    key="raiz-nombre"
+                    bold
+                    color={
+                      !director && arbol.directorFase === 'fallando'
+                        ? 'error'
+                        : director || arbol.directorReciente
+                          ? ESTILOS.director!.color
+                          : GRIS
+                    }
+                  >
+                    {ESTILOS.director!.icono} Director
+                    {arbol.directoresActivos > 1 ? ` ×${arbol.directoresActivos}` : ''}
+                  </Text>
+                  {!director && arbol.directorReciente && arbol.directorFase === 'fallando' ? (
+                    <Text color="error">
+                      {` · ${arbol.directorReciente.estado === 'detenido' ? 'se detuvo' : 'falló'} ✗ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`}
+                    </Text>
+                  ) : (
+                    <Text dimColor>
+                      {director
+                        ? ` · ${etiquetaModelo(director)} · desde ${hora(director.inicio)} · ${consumo(director)}`
+                        : arbol.directorReciente && arbol.directorFase === 'entregando'
+                          ? ` · entregó ✓ · ${duracion((arbol.directorReciente.fin ?? arbol.directorReciente.inicio) - arbol.directorReciente.inicio)}`
+                          : arbol.directorReciente
+                            ? ''
+                            : ' · en espera'}
+                    </Text>
+                  )}
+                  {director &&
+                    marcaAlerta(director).map(m => (
+                      <Text key={`raiz-alerta-${m.texto}`} color={m.color}>
+                        {m.texto}
+                      </Text>
+                    ))}
+                  {director &&
+                    enColision.includes(director.id) && (
+                    <Text key="raiz-colision" color="warning">
+                      {' ⚠ mismo archivo'}
+                    </Text>
+                  )}
+                  {!director && arbol.directorReciente && arbol.directorFase === 'preguntando' && (
+                    <Text color={VIOLETA}>{` · pregunta: ${arbol.directorReciente.pregunta ?? ''}`}</Text>
+                  )}
+                </Text>
+                <Text mono dimColor wrap="truncate-end">
+                  {director ? director.descripcion || director.encargo : ''}
+                </Text>
+              </Box>
+            </Box>
+            {lineas.map(({ ejecucion: una, prefijo, prefijoDetalle, fase }) => {
+              const estilo = estiloAgente(una.tipo)
+              const entrega = fase === 'entregando'
+              const pregunta = fase === 'preguntando'
+              const falla = fase === 'fallando'
+              return (
+                <Box key={`nodo-${una.id}`} flexDirection="row" gap={1}>
+                  <Box flexDirection="column">
+                    <Text mono dimColor>{prefijo}</Text>
+                    <Text mono dimColor>{prefijoDetalle}</Text>
+                  </Box>
+                  {figuraNodo(
+                    { Box, Text, Svg },
+                    `nodo-${una.id}`,
+                    rolDe(una.tipo),
+                    fase,
+                    estilo.color,
+                    nombreAgente(una.tipo),
+                    una.descripcion || una.encargo,
+                    transcurrido(una, fase, ahora),
+                    undefined,
+                    una.estado,
+                  )}
+                  <Box flexDirection="column">
+                    <Text mono wrap="truncate-end">
+                      <Text
+                        key={`nodo-${una.id}-nombre`}
+                        bold
+                        color={pregunta ? VIOLETA : falla ? 'error' : estilo.color}
+                      >
+                        {entrega ? '→' : pregunta ? '?' : falla ? '✗' : estilo.icono} {nombreAgente(una.tipo)}
+                      </Text>
+                      {entrega ? (
+                        <Text dimColor>
+                          {` · entregado ✓ · ${duracion((una.fin ?? una.inicio) - una.inicio)}`}
+                        </Text>
+                      ) : pregunta ? (
+                        <Text color={VIOLETA}>{` · pregunta: ${una.pregunta ?? ''}`}</Text>
+                      ) : falla ? (
+                        <Text color="error">
+                          {` · ${una.estado === 'detenido' ? 'se detuvo' : 'falló'} · ${duracion((una.fin ?? una.inicio) - una.inicio)}`}
+                        </Text>
+                      ) : (
+                        <Text dimColor>
+                          {` · ${etiquetaModelo(una)} · desde ${hora(una.inicio)} · ${consumo(una)}`}
+                        </Text>
+                      )}
+                      {!entrega &&
+                        !pregunta &&
+                        !falla &&
+                        marcaAlerta(una).map(m => (
+                          <Text key={`nodo-${una.id}-alerta-${m.texto}`} color={m.color}>
+                            {m.texto}
+                          </Text>
+                        ))}
+                      {una.estado === 'trabajando' && enColision.includes(una.id) && (
+                        <Text key={`nodo-${una.id}-colision`} color="warning">
+                          {' ⚠ mismo archivo'}
+                        </Text>
+                      )}
+                    </Text>
+                    <Text mono dimColor wrap="truncate-end">
+                      {una.descripcion || una.encargo}
+                    </Text>
+                  </Box>
+                </Box>
+              )
+            })}
+            </Box>
+          )}
         </Box>
 
         <Box flexDirection="column">

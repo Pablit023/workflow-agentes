@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { VIOLETA } from '../hooks/register'
 import { esPregunta, extraerPregunta } from '../hooks/preguntas'
+import { montarSimple } from './vista-simple'
 
 const PANEL = {
   plugin: 'workflow-agentes',
@@ -120,7 +121,7 @@ const colorDe = (el: any): unknown =>
 
 async function enTodas($: any, fn: (ui: any, surface: string) => Promise<void>) {
   for (const surface of SUPERFICIES) {
-    const ui = await $.ui.mount({ ...PANEL, surface })
+    const ui = await montarSimple($, { ...PANEL, surface })
     try {
       await fn(ui, surface)
     } finally {

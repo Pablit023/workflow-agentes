@@ -70,6 +70,8 @@ declare module 'claude-code' {
       modelos: Shaped<{ v: 1; roles: Record<string, { modelo?: string; esfuerzo?: string }> }>
       /** Avisos (sonido y notificación) activados desde el panel. */
       avisos: Shaped<{ v: 1; sonido: boolean; notificaciones: boolean }>
+      /** Vista del panel (árbol simple o escenario) y estilo de los personajes. */
+      vista: Shaped<{ v: 1; modo: 'simple' | 'escenario'; personajes: 'gotas' | 'nuevos' }>
       /** Si la sección de modelos del panel está desplegada. */
       modelosAbierto: boolean
       /** Últimas notas del tablero compartido (la copia completa vive en $.store). */

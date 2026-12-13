@@ -1,10 +1,12 @@
-// Genera docs/images/arbol.svg y docs/images/personajes.svg con el código real de hooks/dibujo.ts.
+// Genera docs/images/arbol.svg y docs/images/personajes.svg con el código real de hooks/dibujo.ts,
+// y docs/images/escenario-gotas.svg y docs/images/escenario-nuevos.svg con el de hooks/escena.ts.
 // Uso (node >= 22.6 con soporte de TypeScript):  node scripts/generar-imagenes.mjs
 // En node 22.6-23.5 añade --experimental-strip-types.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { personajeSvg, COLOR_SVG, escapar } from '../hooks/dibujo.ts'
+import { escenaSvg, altEscena } from '../hooks/escena.ts'
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..')
 const salida = join(raiz, 'docs', 'images')
@@ -85,6 +87,32 @@ roles.forEach((rol, i) => {
 })
 const personajes = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W2} ${H2}" width="${W2}" height="${H2}" role="img" aria-label="Los ocho personajes del equipo, uno por rol"><title>Personajes del equipo</title>${p2.join('')}</svg>\n`
 
+// ---- escenario-*.svg ----
+// Momento fijo: el sobre a medio camino, el avión recién lanzado y una nota que acaba de llegar.
+const escenario = estilo => ({
+  estilo,
+  tarjetas: [
+    { id: 'claude', rol: 'claude', nombre: 'Claude', pose: 'quieto', modelo: 'opus', tarea: 'Esperando tu mensaje', tiempo: '12m 4s', transcurridoMs: 0 },
+    { id: 'd', rol: 'director', nombre: 'Director', pose: 'trabajando', modelo: 'opus', esfuerzo: 'high', tarea: 'Validar el formulario', tiempo: '4m 10s', transcurridoMs: 60000 },
+    { id: 'p', rol: 'programador', nombre: 'Programador', pose: 'llegando', modelo: 'sonnet', esfuerzo: 'medium', tarea: 'Implementar la validación', tiempo: '1s', transcurridoMs: 700, padre: 'd', colision: true },
+    { id: 't', rol: 'tester', nombre: 'Tester', pose: 'preguntando', modelo: 'sonnet', esfuerzo: 'low', tarea: '¿Pruebo también el móvil?', tiempo: '2m', transcurridoMs: 3000, padre: 'd' },
+    { id: 'r', rol: 'revisor', nombre: 'Revisor', pose: 'entregando', modelo: 'opus', esfuerzo: 'high', tarea: 'Revisar el formulario', tiempo: '3m 2s', transcurridoMs: 900, padre: 'd' },
+    { id: 'e', rol: 'explorador', nombre: 'Explorador', pose: 'trabajando', modelo: 'haiku', tarea: 'Mapear /src/forms', tiempo: '40s', transcurridoMs: 60000, padre: 'd', colision: true },
+  ],
+  notas: [
+    { autor: 'planificador', texto: 'El plan va en tres pasos', edadMs: 90000 },
+    { autor: 'revisor', texto: 'Falta validar el correo vacío', edadMs: 30000 },
+    { autor: 'explorador', texto: 'Los campos están en /src/forms/campos.ts', edadMs: 800, desde: 'e' },
+  ],
+  enEspera: ['planificador', 'investigador', 'documentador'],
+})
+const conTitulo = (svg, d) =>
+  svg.replace('<svg ', `<svg role="img" aria-label="${escapar(altEscena(d))}" `) + '\n'
+
 writeFileSync(join(salida, 'arbol.svg'), arbol)
 writeFileSync(join(salida, 'personajes.svg'), personajes)
-console.log('Escritos docs/images/arbol.svg y docs/images/personajes.svg')
+for (const estilo of ['gotas', 'nuevos']) {
+  const d = escenario(estilo)
+  writeFileSync(join(salida, `escenario-${estilo}.svg`), conTitulo(escenaSvg(d), d))
+}
+console.log('Escritos docs/images/arbol.svg, personajes.svg, escenario-gotas.svg y escenario-nuevos.svg')

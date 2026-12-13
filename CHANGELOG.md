@@ -5,6 +5,13 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.14] - 2026-12-13
+
+### Añadido
+
+- Vista de escenario en la sección **Ahora** del panel: una tarjeta grande por agente activo (Claude primero), con su personaje animado, modelo, esfuerzo, tarea, barra y tiempo; los roles libres en miniatura («En espera»); el tablero de corcho con las tres últimas notas; y los mensajes entre agentes animados: sobre con el encargo, avión de papel con el informe, bocadillo violeta con la pregunta, pósit que vuela al tablero y rayo entre los que editan el mismo archivo (#66).
+- Botón **Vista** para cambiar entre el escenario y el árbol de siempre, y botón **Personajes** para elegir el estilo del escenario: **gotas** (las de siempre, con un accesorio por rol) o **nuevos** (una silueta distinta por rol). Las dos preferencias se guardan en el almacén (clave `vista`) y valen para todas las sesiones. En el terminal se sigue viendo el árbol de texto (#66).
+
 ## [0.1.13] - 2026-12-10
 
 ### Corregido
