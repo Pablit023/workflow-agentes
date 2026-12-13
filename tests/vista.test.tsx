@@ -109,6 +109,9 @@ test('escritorio: por defecto el escenario, con sus dos botones y sin árbol', a
     expect(escena.props.isInteractive).toBe(true)
     expect(escena.props.alt).toContain('Director recibe una tarea: tarea workflow-agentes:director')
     expect(escena.props.source).toContain('<svg')
+    // panel de 60 celdas: dos columnas, y un ancho que el panel encoge hasta su hueco
+    expect(escena.props.source).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 284 [\d.]+" width="702"/)
+    expect(escena.props.width).toBeUndefined()
     expect(await etiqueta(ui, 'vista-modo')).toBe('Vista: escenario')
     expect(await etiqueta(ui, 'vista-personajes')).toBe('Personajes: gotas')
     // el árbol no se dibuja
@@ -116,6 +119,17 @@ test('escritorio: por defecto el escenario, con sus dos botones y sin árbol', a
   } finally {
     await ui.unmount()
     reiniciarTemporizadores()
+  }
+})
+
+test('escritorio ancho: más columnas en el escenario', async ($, on) => {
+  motor(on)
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop', props: { ...PANEL.props, bodyColumns: 110 } })
+  try {
+    const [escena] = await escenas(ui)
+    expect(escena.props.source).toMatch(/viewBox="0 0 698 /)
+  } finally {
+    await ui.unmount()
   }
 })
 

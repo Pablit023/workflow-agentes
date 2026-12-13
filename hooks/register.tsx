@@ -84,7 +84,7 @@ import { informeMarkdown, nombreInforme, proyectoDe } from './informe'
 import { carpetaPlugin } from './relevo-motor'
 import { CLAVE_VISTA, VISTA_POR_DEFECTO, alternarVista, etiquetaVista, normalizarVista } from './vista'
 import type { PrefsVista } from './vista'
-import { altEscena, escenaSvg } from './escena'
+import { MAX_COLUMNAS, MAX_NOTAS, MIN_COLUMNAS, altEscena, escenaSvg } from './escena'
 import type { DatosEscena, PoseEscena, TarjetaEscena } from './escena'
 
 const PANEL = 'workflow-agentes'
@@ -983,7 +983,7 @@ export function datosEscena(o: {
     estilo: o.estilo,
     tarjetas,
     totalNotas: o.totalNotas ?? o.notas.length,
-    notas: o.notas.slice(-3).map(n => ({
+    notas: o.notas.slice(-MAX_NOTAS).map(n => ({
       autor: n.autor,
       texto: n.texto,
       edadMs: Math.max(0, o.ahora - n.ts),
@@ -991,6 +991,22 @@ export function datosEscena(o: {
     })),
     enEspera: ROLES.filter(rol => !ocupados.has(rol)),
   }
+}
+
+/** Ancho aproximado de una celda en píxeles: fuera del terminal, el avance de la fuente de código. */
+const PX_POR_CELDA = 7.8
+/** Ancho de panel por cada tarjeta del escenario, en píxeles (tarjetas de unos 165-230 px). */
+const PX_POR_COLUMNA = 165
+
+/**
+ * Columnas de tarjetas y ancho en píxeles del escenario para un panel de `celdas` de ancho.
+ * El ancho pedido sobra a propósito: la superficie encoge el SVG hasta su hueco, así que
+ * llena el panel entero aunque la celda mida algo más o menos de lo estimado.
+ */
+export function medidaEscena(celdas: number | undefined): { columnas: number; anchoPx: number } {
+  const px = (celdas && celdas > 0 ? celdas : 60) * PX_POR_CELDA
+  const columnas = Math.max(MIN_COLUMNAS, Math.min(MAX_COLUMNAS, Math.floor(px / PX_POR_COLUMNA)))
+  return { columnas, anchoPx: Math.max(600, Math.round(px * 1.5)) }
 }
 
 /** Figura de un nodo: Svg en las superficies que lo dibujan, texto en la terminal. */
@@ -1714,6 +1730,7 @@ export const register: Register = (on, options) => {
         modeloClaude,
         inicioSesion: medida.startedAt || undefined,
       })
+      Object.assign(escena, medidaEscena(e.props?.bodyColumns ?? e.viewport?.columns))
     }
     const filas = Math.max(
       3,

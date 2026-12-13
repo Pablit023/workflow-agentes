@@ -5,6 +5,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.15] - 2026-12-13
+
+### Corregido
+
+- El escenario del panel salía con un ancho fijo y un fondo oscuro propio, así que se quedaba metido en un recuadro pequeño. Ahora ocupa todo el ancho del panel, sin fondo propio, y se adapta a él: de 2 a 6 tarjetas por fila según el ancho, y el tablero enseña tantas notas como columnas (de 2 a 5). Dos rayos de mismo archivo ya no caen en el mismo hueco (#68).
+
 ## [0.1.14] - 2026-12-13
 
 ### Añadido
