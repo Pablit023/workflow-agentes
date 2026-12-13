@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { reiniciarTemporizadores } from '../hooks/register'
+import { montarSimple } from './vista-simple'
 
 const PANEL = {
   plugin: 'workflow-agentes',
@@ -198,7 +199,7 @@ const SUPERFICIES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
 async function enSuperficies($: any, fn: (ui: any, surface: string) => Promise<void>) {
   for (const surface of SUPERFICIES) {
-    const ui = await $.ui.mount({ ...PANEL, surface })
+    const ui = await montarSimple($, { ...PANEL, surface })
     try {
       await fn(ui, surface)
     } finally {

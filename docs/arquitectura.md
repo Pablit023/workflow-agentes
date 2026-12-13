@@ -15,6 +15,8 @@ hooks/
   preguntas.ts        detecta los informes que son una pregunta (puro)
   caras.ts            figuras de texto de cada rol para la terminal (puro)
   dibujo.ts           muñequitos SVG de cada rol y fase (puro)
+  escena.ts           vista de escenario: tarjetas, personajes, tablero y mensajes en un SVG (puro)
+  vista.ts            preferencias de vista del panel: modo y estilo de personajes (puro)
   uso.ts              filas y barras de la sección Uso (puro)
   precios.ts          tabla de precios, coste estimado y ahorro frente a Opus
   modelos.ts          modelo y esfuerzo por rol: lógica pura (ciclos, decisiones, etiquetas)
@@ -32,7 +34,8 @@ hooks/
 types/index.d.ts      contrato del estado que guarda el panel
 scripts/              comprobar-modelos.mjs (CI) y generar-imagenes.mjs (docs/images)
 tests/                tests del panel (claude plugin test); cada módulo tiene los suyos
-                      (relevo*, modelos*, alertas*, ahorro*, avisos*, github*, ajustes*, tablero*, informe*)
+                      (relevo*, modelos*, alertas*, ahorro*, avisos*, github*, ajustes*, tablero*, informe*,
+                      escena*, vista*); vista-simple.ts monta el panel en la vista simple
 ```
 
 ## Agentes
@@ -119,6 +122,8 @@ El almacén del plugin (`store`) guarda además dos claves por proyecto, con el 
 Además hay una clave sin proyecto, `modelos`, con la configuración de modelo y esfuerzo por rol. La escribe `escribirConfig` en `register.tsx`. Las escrituras van en una cola (`colaEscrituras`), una detrás de otra. Mientras haya cambios sin terminar de guardar (`escriturasPendientes`), la lectura usa el átomo y no el store, para no pisar un cambio reciente. Si una escritura falla, sale un toast y el átomo conserva el cambio.
 
 También sin proyecto, la clave `avisos` guarda `{ v: 1, sonido, notificaciones }`. La escribe `cambiarAviso` en `register.tsx`, por la misma cola de escrituras. Mientras haya cambios sin guardar (`escriturasAvisos`), la lectura usa el átomo. El estado de GitHub no se guarda en el store: se lee con `$.process.run` en cada refresco y solo vive en el átomo `github`.
+
+La clave `vista`, también sin proyecto, guarda `{ v: 1, modo, personajes }`: la vista de **Ahora** (`escenario` o `simple`) y el estilo de los personajes (`gotas` o `nuevos`). La escribe `cambiarVista` por la misma cola y la lee `leerVista` al empezar la sesión y con `/agentes`. Mientras haya cambios sin guardar (`escriturasVista`), la lectura usa el átomo `vista`.
 
 `ui.render` lee `pulso` al empezar. Así el panel se repinta cuando cambia el contador, aunque no cambie la lista.
 
@@ -210,6 +215,8 @@ Cada nodo se dibuja con `figuraNodo`, que elige la superficie:
 
 - **Terminal** (`e.surface === 'terminal'`): `figuraTexto(rol, fase)` de `hooks/caras.ts` da dos líneas de texto de 7 columnas.
 - **Escritorio, VS Code y móvil**: `personajeSvg(...)` de `hooks/dibujo.ts` devuelve un SVG de 64 unidades, con CSS para las animaciones (`transform` y `opacity`), sin scripts ni referencias externas. Usa `prefers-reduced-motion` para apagarlas. `altPersonaje` da el texto alternativo.
+
+En la vista de escenario, la sección entera es un solo `<Svg isInteractive>` con `escenaSvg(datos)` de `hooks/escena.ts`, y `altEscena` da el texto alternativo. `datosEscena` en `register.tsx` prepara los datos: la tarjeta de Claude (con el estado de `session.state`, el modelo de `$.session.model()` y el inicio de `session.usage`), una tarjeta por agente con fase visible, las tres últimas notas del tablero y los roles libres. `session.state` repinta el panel para que la tarjeta de Claude siga a la sesión. Las animaciones de una sola vez (sobre, avión, pósit) llevan un `animation-delay` negativo con el tiempo ya pasado, como los muñequitos. El SVG no pasa de los 131072 caracteres del elemento: en el peor caso (12 tarjetas todas en choque, notas largas y todos los roles en espera) ronda los 76 000.
 
 `hooks/uso.ts` no depende del motor: recibe `$.session.usage()` y devuelve las filas de la sección Uso con su nivel (`normal`, `aviso`, `critico`) y su color de tema.
 

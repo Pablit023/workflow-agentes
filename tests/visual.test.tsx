@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { figuraTexto } from '../hooks/caras'
 import { DESPEDIDA_MS, SOBRE_MS } from '../hooks/fases'
+import { montarSimple } from './vista-simple'
 
 const PANEL = {
   plugin: 'workflow-agentes',
@@ -44,7 +45,7 @@ const report = ($: any, agentId: string, tipo: string, status = 'completed') =>
 const svgs = async (ui: any): Promise<any[]> => (await ui.findAll({ type: 'Svg' })) as any[]
 
 async function enSuperficie($: any, surface: string, fn: (ui: any) => Promise<void>) {
-  const ui = await $.ui.mount({ ...PANEL, surface })
+  const ui = await montarSimple($, { ...PANEL, surface })
   try {
     await fn(ui)
   } finally {

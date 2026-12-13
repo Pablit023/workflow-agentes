@@ -64,11 +64,22 @@ El detalle del enrutado y del escalado está en [docs/enrutado-de-fallos.md](doc
 
 ## El panel
 
-El panel tiene ocho secciones, de arriba abajo: **Uso** (límites de la suscripción y contexto), **Ahora** (el árbol de agentes), **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub** (un bloque plegable con la rama, la PR y sus checks), **Tablero** (un bloque plegable con las últimas notas del equipo), **Modelos** (un bloque plegable) y **Avisos** (sonido y notificaciones).
+El panel tiene ocho secciones, de arriba abajo: **Uso** (límites de la suscripción y contexto), **Ahora** (el equipo trabajando), **Historial**, **Tokens y coste** (con el ahorro frente a Opus), **GitHub** (un bloque plegable con la rama, la PR y sus checks), **Tablero** (un bloque plegable con las últimas notas del equipo), **Modelos** (un bloque plegable) y **Avisos** (sonido y notificaciones).
 
-En **Ahora** el Director va arriba y los subagentes que trabajan cuelgan de él en forma de árbol. Cada agente tiene su muñequito con una herramienta propia (megáfono, lupa, portátil, probeta...): se pone a trabajar al llegar, levanta la mano cuando pregunta y lanza un avión de papel al entregar. En terminal se dibuja con texto; en el escritorio, VS Code y el móvil, con SVG animado.
+En el escritorio, VS Code y el móvil, **Ahora** se ve por defecto como un **escenario**: una tarjeta grande por agente activo, con Claude primero, y los mensajes que se pasan animados. El sobre lleva el encargo, el avión de papel el informe y el bocadillo violeta la pregunta. El pósit vuela al tablero de corcho y un rayo une a los que editan el mismo archivo. Los roles libres esperan dormidos en miniatura.
 
-![Árbol de agentes del panel: el Director con cinco subagentes en distintas fases](docs/images/arbol.svg)
+![Escenario del panel con personajes gota: Claude, el Director y cuatro subagentes, el tablero y los roles en espera](docs/images/escenario-gotas.svg)
+
+Dos botones junto a **Ahora** lo cambian, y la elección se guarda para todas las sesiones:
+
+- **Vista**: `escenario` o `simple`. En la vista simple el Director va arriba y los subagentes cuelgan de él en forma de árbol, cada uno con su muñequito pequeño.
+- **Personajes** (solo en el escenario): `gotas`, las de siempre con un accesorio por rol, o `nuevos`, una silueta distinta por rol (un monitor para el Programador, un matraz para el Tester, un búho para el Revisor...).
+
+![El mismo escenario con los personajes nuevos](docs/images/escenario-nuevos.svg)
+
+En el terminal se ve siempre el árbol, dibujado con texto.
+
+![Árbol de agentes del panel (vista simple): el Director con cinco subagentes en distintas fases](docs/images/arbol.svg)
 
 ![Los ocho personajes del equipo, uno por rol](docs/images/personajes.svg)
 

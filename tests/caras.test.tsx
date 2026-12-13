@@ -4,6 +4,7 @@ import { DESPEDIDA_MS, SOBRE_MS } from '../hooks/fases'
 import type { Fase } from '../hooks/fases'
 import { COLOR_SVG, GRIS_SVG } from '../hooks/dibujo'
 import { ESTILOS, GRIS, VIOLETA } from '../hooks/register'
+import { montarSimple } from './vista-simple'
 
 const PANEL = {
   plugin: 'workflow-agentes',
@@ -130,7 +131,7 @@ const svgCon = async (ui: any, alt: RegExp): Promise<any> =>
 
 async function enTodas($: any, fn: (ui: any, surface: string) => Promise<void>) {
   for (const surface of SUPERFICIES) {
-    const ui = await $.ui.mount({ ...PANEL, surface })
+    const ui = await montarSimple($, { ...PANEL, surface })
     try {
       await fn(ui, surface)
     } finally {

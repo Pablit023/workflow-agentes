@@ -48,7 +48,7 @@ export type DolarFlujo = Pick<
 
 export type OrigenRelevo = 'boton' | 'comando' | 'auto'
 
-type EstadoSesion = 'busy' | 'waiting' | 'idle'
+export type EstadoSesion = 'busy' | 'waiting' | 'idle'
 
 /** Pasado este tiempo una fase distinta de 'inactivo' se considera atascada y se puede reiniciar. */
 const CADUCIDAD_FASE_MS = 5 * 60 * 1000
@@ -71,6 +71,11 @@ const avisados = new Set<string>()
 let avisoPendiente: string | undefined
 /** True cuando un mensaje del usuario ya miró si había aviso en espera (evita leer el store en cada uno). */
 let avisoRevisado = false
+
+/** Último estado de la sesión principal visto en `session.state` (para la tarjeta de Claude). */
+export function estadoSesion(): EstadoSesion {
+  return ultimoEstado
+}
 
 /** Reinicia todas las variables del módulo (tests). */
 export function reiniciarFlujo(): void {
