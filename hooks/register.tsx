@@ -995,8 +995,8 @@ export function datosEscena(o: {
 
 /** Ancho aproximado de una celda en píxeles: fuera del terminal, el avance de la fuente de código. */
 const PX_POR_CELDA = 7.8
-/** Ancho de panel por cada tarjeta del escenario, en píxeles (tarjetas de unos 165-230 px). */
-const PX_POR_COLUMNA = 165
+/** Ancho de panel por cada tarjeta del escenario, en píxeles: con menos, la letra no se lee. */
+const PX_POR_COLUMNA = 240
 
 /**
  * Columnas de tarjetas y ancho en píxeles del escenario para un panel de `celdas` de ancho.

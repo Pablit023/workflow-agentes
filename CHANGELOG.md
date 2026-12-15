@@ -5,6 +5,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.16] - 2026-12-15
+
+### Corregido
+
+- El escenario se veía tan pequeño que no se leían los textos: metía una tarjeta por cada 165 px de panel y la superficie encogía el dibujo hasta caber. Ahora pone una por cada 240 px (2 en un panel normal, hasta 6 en uno muy ancho), así que cada tarjeta se dibuja más grande, y la tarea, el tiempo, el modelo y las notas del tablero llevan letra mayor (#70).
+
 ## [0.1.15] - 2026-12-13
 
 ### Corregido
