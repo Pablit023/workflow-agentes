@@ -355,9 +355,10 @@ test('colisión: dos rayos que caerían en el mismo hueco se separan', () => {
 test('medidaEscena: más columnas cuanto más ancho el panel, y un ancho que sobra', () => {
   expect(medidaEscena(40).columnas).toBe(2)
   expect(medidaEscena(60).columnas).toBe(2)
-  expect(medidaEscena(70).columnas).toBe(3)
-  expect(medidaEscena(90).columnas).toBe(4)
-  expect(medidaEscena(110).columnas).toBe(5)
+  expect(medidaEscena(90).columnas).toBe(2)
+  expect(medidaEscena(100).columnas).toBe(3)
+  expect(medidaEscena(130).columnas).toBe(4)
+  expect(medidaEscena(160).columnas).toBe(5)
   expect(medidaEscena(300).columnas).toBe(6)
   expect(medidaEscena(undefined).columnas).toBe(2)
   expect(medidaEscena(0).columnas).toBe(2)

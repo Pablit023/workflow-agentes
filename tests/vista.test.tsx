@@ -124,7 +124,7 @@ test('escritorio: por defecto el escenario, con sus dos botones y sin árbol', a
 
 test('escritorio ancho: más columnas en el escenario', async ($, on) => {
   motor(on)
-  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop', props: { ...PANEL.props, bodyColumns: 110 } })
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop', props: { ...PANEL.props, bodyColumns: 160 } })
   try {
     const [escena] = await escenas(ui)
     expect(escena.props.source).toMatch(/viewBox="0 0 698 /)

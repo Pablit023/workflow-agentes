@@ -658,7 +658,7 @@ function tarjetaSvg(estilo: EstiloPersonajes, i: number, a: TarjetaEscena, cols:
     partes.push(
       t(x + 11, y + 19, recorte(a.modelo.toUpperCase(), 12), {
         'font-family': MONO,
-        'font-size': 8.5,
+        'font-size': 9.5,
         'font-weight': 700,
         fill: tono(color, 0.35),
         'letter-spacing': 0.6,
@@ -707,17 +707,17 @@ function tarjetaSvg(estilo: EstiloPersonajes, i: number, a: TarjetaEscena, cols:
       'letter-spacing': 0.8,
     }),
   )
-  partes.push(t(x + CW / 2, y + 128, recorte(a.tarea, 24), { 'font-family': FUENTE, 'font-size': 9, fill: '#A9AEB8', 'text-anchor': 'middle' }))
+  partes.push(t(x + CW / 2, y + 128, recorte(a.tarea, 20), { 'font-family': FUENTE, 'font-size': 10.5, fill: '#A9AEB8', 'text-anchor': 'middle' }))
   const by = y + 137
-  partes.push(r(x + 10, by, 70, 5, { rx: 2.5, fill: '#3A3E47' }))
+  partes.push(r(x + 10, by, 60, 5, { rx: 2.5, fill: '#3A3E47' }))
   if (a.pose === 'trabajando' || a.pose === 'llegando') {
     const id = `ea-cb-${i}`
-    partes.push(`<clipPath id="${id}">${r(x + 10, by, 70, 5, { rx: 2.5 })}</clipPath>`)
+    partes.push(`<clipPath id="${id}">${r(x + 10, by, 60, 5, { rx: 2.5 })}</clipPath>`)
     partes.push(g({ 'clip-path': `url(#${id})` }, g({ transform: `translate(${x + 10} ${by})` }, r(0, 0, 40, 5, { rx: 2.5, fill: color, class: 'ea-barra' }))))
-  } else if (a.pose === 'entregando') partes.push(r(x + 10, by, 70, 5, { rx: 2.5, fill: VERDE }))
-  else if (a.pose === 'fallando') partes.push(r(x + 10, by, 70, 5, { rx: 2.5, fill: ROJO }))
-  else if (a.pose === 'preguntando') partes.push(r(x + 10, by, 46, 5, { rx: 2.5, fill: VIOLETA }))
-  partes.push(t(x + CW - 9, by + 5.5, recorte(a.tiempo, 8), { 'font-family': MONO, 'font-size': 8, fill: '#C3C7CE', 'text-anchor': 'end' }))
+  } else if (a.pose === 'entregando') partes.push(r(x + 10, by, 60, 5, { rx: 2.5, fill: VERDE }))
+  else if (a.pose === 'fallando') partes.push(r(x + 10, by, 60, 5, { rx: 2.5, fill: ROJO }))
+  else if (a.pose === 'preguntando') partes.push(r(x + 10, by, 40, 5, { rx: 2.5, fill: VIOLETA }))
+  partes.push(t(x + CW - 9, by + 5.5, recorte(a.tiempo, 8), { 'font-family': MONO, 'font-size': 9.5, fill: '#C3C7CE', 'text-anchor': 'end' }))
   return g({}, partes)
 }
 
@@ -755,7 +755,7 @@ function tableroSvg(y: number, notas: NotaEscena[], total: number, cols: number)
     t(PAD + 12, y + 16, 'TABLERO', { 'font-family': FUENTE, 'font-size': 10, 'font-weight': 800, fill: '#E2C48E', 'letter-spacing': 1.2 }),
     t(PAD + w - 12, y + 16, total === 1 ? '1 nota' : `${total} notas`, {
       'font-family': MONO,
-      'font-size': 8.5,
+      'font-size': 10,
       fill: '#A9AEB8',
       'text-anchor': 'end',
     }),
@@ -767,7 +767,7 @@ function tableroSvg(y: number, notas: NotaEscena[], total: number, cols: number)
     )
   }
   const an = anchoNota(cols)
-  const letras = Math.max(8, Math.floor((an - 14) / 5))
+  const letras = Math.max(8, Math.floor((an - 14) / 5.8))
   visibles.forEach((n, k) => {
     const { x: nx, y: ny } = posNota(y, k, cols)
     const rot = [-2.5, 2, -1.5, 1.5, -2][k % 5]!
@@ -778,9 +778,9 @@ function tableroSvg(y: number, notas: NotaEscena[], total: number, cols: number)
       r(nx + 2, ny + 3, an, ALTO_NOTA, { rx: 2, fill: '#000', opacity: 0.22 }),
       r(nx, ny, an, ALTO_NOTA, { rx: 2, fill: COLORES_NOTA[k % COLORES_NOTA.length] }),
       c(nx + an / 2, ny + 6, 4, { fill: color, stroke: TINTA, 'stroke-width': 1 }),
-      t(nx + 7, ny + 22, recorte(n.autor, 16), { 'font-family': FUENTE, 'font-size': 8.5, 'font-weight': 800, fill: tono(color, -0.45) }),
-      t(nx + 7, ny + 36, l1, { 'font-family': FUENTE, 'font-size': 9, fill: TINTA }),
-      t(nx + 7, ny + 48, l2, { 'font-family': FUENTE, 'font-size': 9, fill: TINTA }),
+      t(nx + 7, ny + 22, recorte(n.autor, 16), { 'font-family': FUENTE, 'font-size': 10, 'font-weight': 800, fill: tono(color, -0.45) }),
+      t(nx + 7, ny + 37, l1, { 'font-family': FUENTE, 'font-size': 10.5, fill: TINTA }),
+      t(nx + 7, ny + 51, l2, { 'font-family': FUENTE, 'font-size': 10.5, fill: TINTA }),
     )
     if (n.edadMs < DURACION_POSTIT_MS) {
       const retraso = -(n.edadMs / 1000).toFixed(2)
@@ -799,7 +799,7 @@ function tableroSvg(y: number, notas: NotaEscena[], total: number, cols: number)
 }
 
 function enEsperaSvg(estilo: EstiloPersonajes, y: number, roles: string[], cols: number): string {
-  const partes = [t(PAD + 2, y + 10, 'EN ESPERA', { 'font-family': FUENTE, 'font-size': 9, 'font-weight': 800, fill: '#7D828C', 'letter-spacing': 1.2 })]
+  const partes = [t(PAD + 2, y + 10, 'EN ESPERA', { 'font-family': FUENTE, 'font-size': 10, 'font-weight': 800, fill: '#7D828C', 'letter-spacing': 1.2 })]
   roles.forEach((rol, i) => {
     const x = PAD + (i % cols) * (CW + GAP)
     const yy = y + 18 + Math.floor(i / cols) * 38

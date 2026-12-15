@@ -113,7 +113,7 @@ reposo      llegando    trabajando  preguntando entregando  fallando
 
 ### Vista de escenario
 
-Un solo dibujo SVG, interactivo (al pasar el ratón por una tarjeta sale el nombre y la tarea). Ocupa todo el ancho del panel y no tiene fondo propio, así que se ve sobre el del panel, como la vista simple. Se adapta al ancho: de 2 tarjetas por fila en un panel estrecho a 6 en uno muy ancho (más o menos una columna por cada 165 px), y se vuelve a dibujar cuando el panel cambia de ancho.
+Un solo dibujo SVG, interactivo (al pasar el ratón por una tarjeta sale el nombre y la tarea). Ocupa todo el ancho del panel y no tiene fondo propio, así que se ve sobre el del panel, como la vista simple. Se adapta al ancho: de 2 tarjetas por fila en un panel estrecho a 6 en uno muy ancho (más o menos una columna por cada 240 px, para que la letra se lea), y se vuelve a dibujar cuando el panel cambia de ancho.
 
 - **Tarjetas**: Claude (la conversación principal) va siempre la primera. Detrás van los Directores y el resto de agentes visibles, por orden de llegada, tantas por fila como quepan. Cada tarjeta lleva:
   - arriba, el modelo y unos puntos con el esfuerzo;
