@@ -84,7 +84,7 @@ import { informeMarkdown, nombreInforme, proyectoDe } from './informe'
 import { carpetaPlugin } from './relevo-motor'
 import { CLAVE_VISTA, VISTA_POR_DEFECTO, alternarVista, etiquetaVista, normalizarVista } from './vista'
 import type { PrefsVista } from './vista'
-import { MAX_COLUMNAS, MAX_NOTAS, MIN_COLUMNAS, altEscena, escenaSvg } from './escena'
+import { MAX_COLUMNAS, MAX_NOTAS, MIN_COLUMNAS, altEscena, escenaSvg, tamanoEscena } from './escena'
 import type { DatosEscena, PoseEscena, TarjetaEscena } from './escena'
 
 const PANEL = 'workflow-agentes'
@@ -1000,13 +1000,13 @@ const PX_POR_COLUMNA = 240
 
 /**
  * Columnas de tarjetas y ancho en píxeles del escenario para un panel de `celdas` de ancho.
- * El ancho pedido sobra a propósito: la superficie encoge el SVG hasta su hueco, así que
- * llena el panel entero aunque la celda mida algo más o menos de lo estimado.
+ * El ancho es el del panel con un pequeño margen, para no salirse si la celda mide algo
+ * menos de lo estimado; el alto sale de él (tamanoEscena) y se pasa también al `Svg`.
  */
 export function medidaEscena(celdas: number | undefined): { columnas: number; anchoPx: number } {
   const px = (celdas && celdas > 0 ? celdas : 60) * PX_POR_CELDA
   const columnas = Math.max(MIN_COLUMNAS, Math.min(MAX_COLUMNAS, Math.floor(px / PX_POR_COLUMNA)))
-  return { columnas, anchoPx: Math.max(600, Math.round(px * 1.5)) }
+  return { columnas, anchoPx: Math.max(280, Math.round(px * 0.95)) }
 }
 
 /** Figura de un nodo: Svg en las superficies que lo dibujan, texto en la terminal. */
@@ -1829,7 +1829,14 @@ export const register: Register = (on, options) => {
             )}
           </Box>
           {escena && Svg ? (
-            <Svg key="escena" source={escenaSvg(escena)} alt={altEscena(escena)} isInteractive />
+            <Svg
+              key="escena"
+              source={escenaSvg(escena)}
+              alt={altEscena(escena)}
+              width={tamanoEscena(escena).ancho}
+              height={tamanoEscena(escena).alto}
+              isInteractive
+            />
           ) : (
             <Box key="arbol" flexDirection="column">
             <Box key="raiz" flexDirection="row" gap={1}>

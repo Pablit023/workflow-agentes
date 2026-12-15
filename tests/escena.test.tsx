@@ -362,9 +362,9 @@ test('medidaEscena: más columnas cuanto más ancho el panel, y un ancho que sob
   expect(medidaEscena(300).columnas).toBe(6)
   expect(medidaEscena(undefined).columnas).toBe(2)
   expect(medidaEscena(0).columnas).toBe(2)
-  // el SVG pide más de lo que mide el panel: la superficie lo encoge hasta su hueco
-  expect(medidaEscena(100).anchoPx).toBeGreaterThan(100 * 9)
-  expect(medidaEscena(10).anchoPx).toBe(600)
+  // el ancho del panel, con un margen pequeño, y nunca menos de 280 px
+  expect(medidaEscena(100).anchoPx).toBe(741)
+  expect(medidaEscena(10).anchoPx).toBe(280)
 })
 
 // ---------- datosEscena ----------

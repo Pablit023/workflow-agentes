@@ -47,7 +47,7 @@ export type DatosEscena = {
   enEspera: string[]
   /** Tarjetas por fila, de 2 a 6 (por defecto 3): el panel la elige según su ancho. */
   columnas?: number
-  /** Ancho del SVG en píxeles; el panel lo encoge hasta su hueco (por defecto, 1,3 veces el viewBox). */
+  /** Ancho del SVG en píxeles: el del panel (por defecto, 1,3 veces el viewBox). */
   anchoPx?: number
 }
 
@@ -947,6 +947,17 @@ export function altoEscena(d: Pick<DatosEscena, 'tarjetas' | 'enEspera' | 'colum
   return ARRIBA + filas * CH + (filas - 1) * GAPY + 14 + ALTO_TABLERO + (espera ? 14 + espera : 0) + 6
 }
 
+/**
+ * Tamaño de dibujo del escenario en píxeles: `anchoPx` (o 1,3 veces el viewBox) y el alto
+ * que le toca. El panel se lo pasa también al `Svg`: sin él, el marco interactivo se queda
+ * en su tamaño por defecto (unos 150 px de alto) y encoge el dibujo hasta no leerse.
+ */
+export function tamanoEscena(d: Pick<DatosEscena, 'tarjetas' | 'enEspera' | 'columnas' | 'anchoPx'>): { ancho: number; alto: number } {
+  const W = anchoEscena(normalizarColumnas(d.columnas))
+  const ancho = Math.max(1, Math.round(d.anchoPx ?? W * ESCALA))
+  return { ancho, alto: Math.round((altoEscena(d) * ancho) / W) }
+}
+
 /** SVG del escenario completo. */
 export function escenaSvg(d: DatosEscena): string {
   const todas = d.tarjetas
@@ -1022,8 +1033,7 @@ export function escenaSvg(d: DatosEscena): string {
   })
   css.push('@media (prefers-reduced-motion: reduce){*{animation:none!important}}')
 
-  const ancho = Math.max(1, Math.round(d.anchoPx ?? W * ESCALA))
-  const alto = Math.round((H * ancho) / W)
+  const { ancho, alto } = tamanoEscena(d)
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${ancho}" height="${alto}"><style>${css.join('')}</style>${partes.join('')}</svg>`
 }
 

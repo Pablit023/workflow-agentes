@@ -5,6 +5,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.1.17] - 2026-12-15
+
+### Corregido
+
+- En la app de escritorio, el escenario seguía saliendo diminuto, metido en un cuadro de unos 150 px de alto. El escritorio dibuja el escenario en un marco, y como no se le daba tamaño, el marco se quedaba en su alto por defecto. Ahora el panel le pasa el ancho del panel y el alto que le corresponde (#72).
+
 ## [0.1.16] - 2026-12-15
 
 ### Corregido
