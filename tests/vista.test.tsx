@@ -109,9 +109,13 @@ test('escritorio: por defecto el escenario, con sus dos botones y sin árbol', a
     expect(escena.props.isInteractive).toBe(true)
     expect(escena.props.alt).toContain('Director recibe una tarea: tarea workflow-agentes:director')
     expect(escena.props.source).toContain('<svg')
-    // panel de 60 celdas: dos columnas, y un ancho que el panel encoge hasta su hueco
-    expect(escena.props.source).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 284 [\d.]+" width="702"/)
-    expect(escena.props.width).toBeUndefined()
+    // panel de 60 celdas: dos columnas y el ancho del panel; el Svg lleva ancho y alto, porque
+    // sin ellos el marco interactivo se queda en ~150 px de alto y el dibujo sale diminuto
+    expect(escena.props.source).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 284 [\d.]+" width="445"/)
+    expect(escena.props.width).toBe(445)
+    const alto = Number(/ height="(\d+)"/.exec(escena.props.source)?.[1])
+    expect(escena.props.height).toBe(alto)
+    expect(alto).toBeGreaterThan(445)
     expect(await etiqueta(ui, 'vista-modo')).toBe('Vista: escenario')
     expect(await etiqueta(ui, 'vista-personajes')).toBe('Personajes: gotas')
     // el árbol no se dibuja
